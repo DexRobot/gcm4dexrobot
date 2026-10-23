@@ -1,0 +1,37 @@
+[Unit]
+Description=GECM4DexRobot EtherCAT master
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Override with: sudo systemctl edit gecm4dexrobot.service
+# Empty means "auto-select the first usable interface"; set e.g. "-i eth0"
+# to pin a specific one.
+Environment="GECM4DEXROBOT_ARGS="
+ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/gecm4dexrobot $GECM4DEXROBOT_ARGS
+Restart=on-failure
+RestartSec=2
+
+# EtherCAT uses raw sockets, which require root unless CAP_NET_RAW is granted.
+User=root
+Group=root
+
+# Raise the fd limit for EtherCAT sockets.
+LimitNOFILE=65536
+
+# Basic hardening.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectSystem=full
+
+# To run as an unprivileged user instead, replace the User/Group lines above
+# and uncomment the capability lines below.
+#User=gecm4dexrobot
+#Group=gecm4dexrobot
+#AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+#CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+
+[Install]
+WantedBy=multi-user.target
