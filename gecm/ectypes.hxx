@@ -12,6 +12,10 @@
 #pragma once
 
 #include <string>
+#include <typedefs.hxx>
+
+namespace DexRobot
+{
 
 struct EcSlaveInfo
 {
@@ -23,3 +27,5 @@ struct EcSlaveInfo
     uint16_t    outBytes = 0;
     bool        op = false;
 };
+
+}

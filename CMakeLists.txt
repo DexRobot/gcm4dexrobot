@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-    message(FATAL_ERROR "GCM4DexRobot only supports x64 architecture.")
+    message(FATAL_ERROR "GCM4DexRobot only supports 64-bit architectures (x86_64, aarch64).")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -26,32 +26,38 @@ add_subdirectory(contrib/soem)
 set(PROEC_BIN_DIR "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
 
 file(GLOB_RECURSE GCM4DexRobot_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/common/*.cxx"
+    "${CMAKE_CURRENT_SOURCE_DIR}/utils/*.cxx"
+    "${CMAKE_CURRENT_SOURCE_DIR}/connectivity/*.cxx"
+    "${CMAKE_CURRENT_SOURCE_DIR}/server/*.cxx"
     "${CMAKE_CURRENT_SOURCE_DIR}/gecm/*.cxx")
 
 # main() lives here; tests rebuild the remaining sources instead of linking
 # against the executable. Override with -DGCM4DexRobot_MAIN=<path> if needed.
-set(GCM4DexRobot_MAIN "${CMAKE_CURRENT_SOURCE_DIR}/gecm/gecm4dr.cxx"
+set(GCM4DexRobot_MAIN "${CMAKE_CURRENT_SOURCE_DIR}/server/GCMServerMain.cxx"
     CACHE FILEPATH "Source file containing main()")
 set(GCM4DexRobot_CORE_SOURCES ${GCM4DexRobot_SOURCES})
 list(REMOVE_ITEM GCM4DexRobot_CORE_SOURCES "${GCM4DexRobot_MAIN}")
 
 if(GCM4DexRobot_SOURCES)
     add_executable(GCM4DexRobot ${GCM4DexRobot_CORE_SOURCES}
-            gecm/ECAdapter.cxx
-            gecm/ECAdapter.hxx
-            gecm/typedef.hxx
-            connectivity/IConnAdapter.cxx
-            connectivity/IConnAdapter.h)
+            connectivity/ConnInterfaceContainer.cxx
+            connectivity/ConnInterfaceContainer.hxx
+            server/GCMServerMain.cxx
+            server/GCMServerWMem.cxx
+            server/GCMServerWMem.hxx)
 
     if(EXISTS "${GCM4DexRobot_MAIN}")
         target_sources(GCM4DexRobot PRIVATE "${GCM4DexRobot_MAIN}")
     endif()
 
     target_include_directories(GCM4DexRobot PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/connectivity
-        ${CMAKE_CURRENT_SOURCE_DIR}/gecm
-        ${CMAKE_CURRENT_SOURCE_DIR}/tools
-        ${CMAKE_CURRENT_SOURCE_DIR}/proto
+            ${CMAKE_CURRENT_SOURCE_DIR}/common
+            ${CMAKE_CURRENT_SOURCE_DIR}/utils
+            ${CMAKE_CURRENT_SOURCE_DIR}/connectivity
+            ${CMAKE_CURRENT_SOURCE_DIR}/gecm
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools
+            ${CMAKE_CURRENT_SOURCE_DIR}/proto
     )
 
     target_link_libraries(GCM4DexRobot PRIVATE soem protobuf::libprotobuf Threads::Threads)
@@ -107,6 +113,8 @@ if(TARGET GCM4DexRobot AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestMain.cx
     )
 
     target_include_directories(UnitTest PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/common
+        ${CMAKE_CURRENT_SOURCE_DIR}/utils
         ${CMAKE_CURRENT_SOURCE_DIR}/connectivity
         ${CMAKE_CURRENT_SOURCE_DIR}/gecm
         ${CMAKE_CURRENT_SOURCE_DIR}/tools
@@ -137,6 +145,9 @@ if(TARGET GCM4DexRobot AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/AdminTest.c
     )
 
     target_include_directories(AdminTest PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/common
+        ${CMAKE_CURRENT_SOURCE_DIR}/utils
+        ${CMAKE_CURRENT_SOURCE_DIR}/connectivity
         ${CMAKE_CURRENT_SOURCE_DIR}/gecm
         ${CMAKE_CURRENT_SOURCE_DIR}/tools
         ${CMAKE_CURRENT_SOURCE_DIR}/proto

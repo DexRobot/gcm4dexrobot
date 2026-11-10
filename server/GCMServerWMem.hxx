@@ -1,9 +1,11 @@
 #pragma once
 
+#include <sys/shm.h>
+
 namespace DexRobot
 {
 
-class IConnAdapter
+class GCMServerWMem
 {
 public:
 private:

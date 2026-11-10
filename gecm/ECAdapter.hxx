@@ -14,24 +14,80 @@
 #include <soem/soem.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cerrno>
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <future>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
-#include "typedef.hxx"
-#include "IConnAdapter.h"
+#include "typedefs.hxx"
+#include "ectypes.hxx"
+#include "IConnAdapter.hxx"
+#include "ConnInterfaceContainer.hxx"
 
-namespace DexRobot
+namespace DexRobot::EC
 {
 
-class ECAdapter : public IConnAdapter
+
+enum class TRUSTED_EC_VID : uint32_t
+{
+    DEX_ROBOT = 0x00000001,
+    // DEX_ROBOT = 0x000012A9,
+    SEEN_PIN  = 0x00ff2000,
+};
+
+class IECDataProc
 {
 public:
+    virtual ~IECDataProc() = default;
+
+    virtual void onWrite(uint8_t slave, uint8_t* data, uint32_t len) = 0;
+    virtual void onRead(uint8_t slave, const uint8_t* data, uint32_t len, int64_t timestampUs) = 0;
+
+    // Called once per PDO cycle, after all slaves' onInput calls.
+    virtual void onCycleEnd(int64_t timestampUs) = 0;
+};
+
+class ECAdapter final : public IConnAdapter
+{
+public:
+    using PTR = std::shared_ptr<ECAdapter>;
+
+private:
+    void startListen();
+    void stopListen();
+    void pdoSyncProc();
+
+    void signalSlaveScanStop();
+    void teardownBus();
+    [[nodiscard]] bool stopRequestedNow() const noexcept;
+
+public:
+    ECAdapter() = delete;
+    explicit ECAdapter(const std::string & interface);
+    ~ECAdapter() override;
+
+    AdapterType type() override;
+    bool start() override;
+    bool close() override;
+
+    void listen(bool enable) override;
+    [[nodiscard]] bool isListening() const override;
+
+    bool requestState(uint16_t state, ConnectStage stage, ErrorInfo* err);
+
+    // Optional external stop source polled by the slave scan (for example a
+    // volatile sig_atomic_t flag set from a signal handler). The pointer must
+    // outlive the adapter.
+    void watchStopFlag(const volatile std::sig_atomic_t *flag) noexcept;
 
 private:
     struct Config
@@ -57,13 +113,24 @@ private:
         std::thread           thread;
     };
 
-    std::string ifName_;
-    Config      cfg_;
-    Bus         bus_;
-    std::vector<EcSlaveInfo> slaves_;
-    Runtime     rt_;
+    Config      cfg;
+    Bus         bus;
+    std::vector<EcSlaveInfo> slaves;
+    std::vector<uint32_t> untrusted_slaves;
+    Runtime     runtime;
 
-    // std::atomic<IEcProcessDataHandler*> handler_{nullptr};
+    std::future<void>  slaveScanFuture;
+    std::promise<void> slaveScanPromise;
+    std::mutex         scanMtx;              // guards the promise/future above
+    std::mutex         teardownMtx;           // serializes bus teardown
+
+    std::atomic<bool>  slaveScanSignalled{false};
+    std::atomic<bool>  stopRequested{false};
+    std::atomic<bool>  scanning{false};
+
+    const volatile std::sig_atomic_t *externalStopFlag{nullptr};
+
+    std::atomic<IECDataProc*> pdoCallback{nullptr};
 };
 
 }
