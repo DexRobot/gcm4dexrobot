@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -33,6 +34,11 @@
 #include "IConnAdapter.hxx"
 #include "ConnInterfaceContainer.hxx"
 
+namespace DexRobot
+{
+class GCMServerRWMem;
+}
+
 namespace DexRobot::EC
 {
 
@@ -42,18 +48,6 @@ enum class TRUSTED_EC_VID : uint32_t
     DEX_ROBOT = 0x00000001,
     // DEX_ROBOT = 0x000012A9,
     SEEN_PIN  = 0x00ff2000,
-};
-
-class IECDataProc
-{
-public:
-    virtual ~IECDataProc() = default;
-
-    virtual void onWrite(uint8_t slave, uint8_t* data, uint32_t len) = 0;
-    virtual void onRead(uint8_t slave, const uint8_t* data, uint32_t len, int64_t timestampUs) = 0;
-
-    // Called once per PDO cycle, after all slaves' onInput calls.
-    virtual void onCycleEnd(int64_t timestampUs) = 0;
 };
 
 class ECAdapter final : public IConnAdapter
@@ -69,6 +63,12 @@ private:
     void signalSlaveScanStop();
     void teardownBus();
     [[nodiscard]] bool stopRequestedNow() const noexcept;
+
+    bool initSharedMemory();
+    void closeSharedMemory();
+    void sdoProc();
+    void startSdoWorker();
+    void stopSdoWorker();
 
 public:
     ECAdapter() = delete;
@@ -130,7 +130,10 @@ private:
 
     const volatile std::sig_atomic_t *externalStopFlag{nullptr};
 
-    std::atomic<IECDataProc*> pdoCallback{nullptr};
+    std::unique_ptr<GCMServerRWMem> rwMem;
+    std::thread                     sdoThread;
+    std::atomic<bool>               sdoRunning{false};
+    bool                            pdoPublishWarned{false};
 };
 
 }

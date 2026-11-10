@@ -44,8 +44,8 @@ if(GCM4DexRobot_SOURCES)
             connectivity/ConnInterfaceContainer.cxx
             connectivity/ConnInterfaceContainer.hxx
             server/GCMServerMain.cxx
-            server/GCMServerWMem.cxx
-            server/GCMServerWMem.hxx)
+            server/GCMServerRWMem.cxx
+            server/GCMServerRWMem.hxx)
 
     if(EXISTS "${GCM4DexRobot_MAIN}")
         target_sources(GCM4DexRobot PRIVATE "${GCM4DexRobot_MAIN}")
@@ -56,6 +56,7 @@ if(GCM4DexRobot_SOURCES)
             ${CMAKE_CURRENT_SOURCE_DIR}/utils
             ${CMAKE_CURRENT_SOURCE_DIR}/connectivity
             ${CMAKE_CURRENT_SOURCE_DIR}/gecm
+            ${CMAKE_CURRENT_SOURCE_DIR}/server
             ${CMAKE_CURRENT_SOURCE_DIR}/tools
             ${CMAKE_CURRENT_SOURCE_DIR}/proto
     )
@@ -117,6 +118,7 @@ if(TARGET GCM4DexRobot AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestMain.cx
         ${CMAKE_CURRENT_SOURCE_DIR}/utils
         ${CMAKE_CURRENT_SOURCE_DIR}/connectivity
         ${CMAKE_CURRENT_SOURCE_DIR}/gecm
+        ${CMAKE_CURRENT_SOURCE_DIR}/server
         ${CMAKE_CURRENT_SOURCE_DIR}/tools
         ${CMAKE_CURRENT_SOURCE_DIR}/proto
     )
@@ -149,6 +151,7 @@ if(TARGET GCM4DexRobot AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/AdminTest.c
         ${CMAKE_CURRENT_SOURCE_DIR}/utils
         ${CMAKE_CURRENT_SOURCE_DIR}/connectivity
         ${CMAKE_CURRENT_SOURCE_DIR}/gecm
+        ${CMAKE_CURRENT_SOURCE_DIR}/server
         ${CMAKE_CURRENT_SOURCE_DIR}/tools
         ${CMAKE_CURRENT_SOURCE_DIR}/proto
     )

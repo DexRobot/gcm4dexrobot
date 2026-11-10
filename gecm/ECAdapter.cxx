@@ -9,6 +9,7 @@
 **/
 
 #include "ECAdapter.hxx"
+#include "GCMServerRWMem.hxx"
 #include "cpu_utils.hxx"
 
 #include <cstdlib>
@@ -121,6 +122,10 @@ void ECAdapter::signalSlaveScanStop()
 
 void ECAdapter::teardownBus()
 {
+    // The SDO worker uses the bus through bus.mtx; stop it before touching
+    // the bus or destroying the shared segment.
+    stopSdoWorker();
+
     // start() and close() may both reach here around the same time.
     std::lock_guard lock(teardownMtx);
 
@@ -156,6 +161,163 @@ void ECAdapter::teardownBus()
     bus.expectedWkc = 0;
     slaves.clear();
     untrusted_slaves.clear();
+
+    closeSharedMemory();
+}
+
+bool ECAdapter::initSharedMemory()
+{
+    rwMem = std::make_unique<GCMServerRWMem>(GCMServerRWMem::kDefaultKey);
+    if (!rwMem->open(true))
+    {
+        rwMem.reset();
+        return false;
+    }
+
+    std::vector<GCMServerRWMem::SlaveLayout> layout;
+    layout.reserve(static_cast<size_t>(bus.ctx.slavecount));
+
+    for (int s = 1; s <= bus.ctx.slavecount
+                    && layout.size() < GCMServerRWMem::kMaxSlaves; ++s)
+    {
+        const ec_slavet & sl = bus.ctx.slavelist[s];
+
+        GCMServerRWMem::SlaveLayout entry;
+        entry.slave = static_cast<uint16_t>(s);
+
+        if (sl.inputs != nullptr
+            && sl.inputs >= bus.ioMap
+            && sl.inputs + sl.Ibytes <= bus.ioMap + sizeof(bus.ioMap))
+        {
+            entry.inputOffset = static_cast<uint16_t>(sl.inputs - bus.ioMap);
+            entry.inputLength = sl.Ibytes;
+        }
+
+        if (sl.outputs != nullptr
+            && sl.outputs >= bus.ioMap
+            && sl.outputs + sl.Obytes <= bus.ioMap + sizeof(bus.ioMap))
+        {
+            entry.outputOffset = static_cast<uint16_t>(sl.outputs - bus.ioMap);
+            entry.outputLength = sl.Obytes;
+        }
+
+        layout.push_back(entry);
+    }
+
+    if (!rwMem->publishLayout(layout))
+    {
+        rwMem.reset();
+        return false;
+    }
+
+    pdoPublishWarned = false;
+    return true;
+}
+
+void ECAdapter::closeSharedMemory()
+{
+    if (rwMem != nullptr)
+    {
+        rwMem->close();
+        rwMem.reset();
+    }
+}
+
+void ECAdapter::startSdoWorker()
+{
+    if (sdoRunning.exchange(true, std::memory_order_relaxed))
+        return;
+
+    if (sdoThread.joinable())
+        sdoThread.join();
+
+    sdoThread = std::thread([this] { sdoProc(); });
+}
+
+void ECAdapter::stopSdoWorker()
+{
+    sdoRunning.store(false, std::memory_order_relaxed);
+    if (sdoThread.joinable())
+        sdoThread.join();
+}
+
+void ECAdapter::sdoProc()
+{
+    while (sdoRunning.load(std::memory_order_relaxed))
+    {
+        bool handled = false;
+
+        if (rwMem != nullptr && rwMem->isOpen())
+        {
+            GCMServerRWMem::SdoRequest request;
+            uint64_t sequence = 0;
+
+            if (rwMem->peekSdo(request, sequence))
+            {
+                GCMServerRWMem::SdoResponse response;
+                response.requestSequence = sequence;
+                response.slave           = request.slave;
+                response.index           = request.index;
+                response.subindex        = request.subindex;
+                response.read            = request.read;
+
+                int32_t status = -1;
+                int32_t native = 0;
+
+                if (request.slave < 1
+                    || request.slave > bus.ctx.slavecount
+                    || request.dataLength > GCMServerRWMem::kMaxSdoDataBytes)
+                {
+                    native = -EINVAL;
+                }
+                else
+                {
+                    std::lock_guard lock(bus.mtx);
+
+                    if (request.read != 0)
+                    {
+                        int size = static_cast<int>(GCMServerRWMem::kMaxSdoDataBytes);
+                        native = ecx_SDOread(&bus.ctx, request.slave, request.index,
+                                             request.subindex,
+                                             request.completeAccess != 0,
+                                             &size, response.data, EC_TIMEOUTRXM);
+                        if (native > 0)
+                        {
+                            status = 1;
+                            response.dataLength = static_cast<uint16_t>(
+                                std::min(size,
+                                         static_cast<int>(GCMServerRWMem::kMaxSdoDataBytes)));
+                        }
+                    }
+                    else
+                    {
+                        native = ecx_SDOwrite(&bus.ctx, request.slave, request.index,
+                                              request.subindex,
+                                              request.completeAccess != 0,
+                                              request.dataLength, request.data,
+                                              EC_TIMEOUTRXM);
+                        status = native > 0 ? 1 : -1;
+                    }
+                }
+
+                response.status      = status;
+                response.nativeCode  = native;
+                response.timestampUs =
+                    std::chrono::duration_cast<std::chrono::microseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch()).count();
+
+                // Publish the completion before marking the request done so a
+                // producer that polls the request status can immediately find
+                // the matching response.
+                rwMem->publishSdoResponse(response);
+                rwMem->completeSdo(sequence, status, native);
+                handled = true;
+            }
+        }
+
+        if (!handled)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
 }
 
 AdapterType ECAdapter::type()
@@ -325,7 +487,29 @@ bool ECAdapter::start()
         bus.expectedWkc = static_cast<uint16_t>(bus.ctx.grouplist[0].outputsWKC * 2
                                                + bus.ctx.grouplist[0].inputsWKC);
         startDebug("config_map ok, expectedWkc=" + std::to_string(bus.expectedWkc)
-                   + ", mapped=" + std::to_string(slaves.size()));
+                   + ", mapped=" + std::to_string(slaves.size())
+                   + ", groupI=" + std::to_string(bus.ctx.grouplist[0].Ibytes)
+                   + ", groupO=" + std::to_string(bus.ctx.grouplist[0].Obytes));
+
+        if (startDebugEnabled())
+        {
+            for (const EcSlaveInfo & info : slaves)
+            {
+                const ec_slavet & sl = bus.ctx.slavelist[info.slave];
+                startDebug("  mapped slave " + std::to_string(info.slave)
+                           + ": I=" + std::to_string(sl.Ibytes)
+                           + " O=" + std::to_string(sl.Obytes));
+            }
+        }
+
+        if (!initSharedMemory())
+        {
+            return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Environment, ConnectStage::ConfigMap,
+                        "failed to create the shared memory segment",
+                        "GCMServerRWMem::open(key=0x47434D52)",
+                        "check System V shared memory limits and stale segments "
+                        "(ipcs -m / ipcrm -M 0x47434D52)");
+        }
 
         if (cfg.dcSync)
         {
@@ -452,6 +636,7 @@ bool ECAdapter::start()
     ecx_readstate(&bus.ctx);
     errors.clear();
     runtime.pdoHealthy.store(runtime.lastWkc.load() >= bus.expectedWkc, std::memory_order_relaxed);
+    startSdoWorker();
     current_state = READY;
     return true;
 }
@@ -463,7 +648,7 @@ bool ECAdapter::close()
     stopRequested.store(true, std::memory_order_relaxed);
     signalSlaveScanStop();
 
-    pdoCallback.store(nullptr, std::memory_order_release);
+    stopSdoWorker();
     stopListen();
 
     // start() owns the bus while scanning; it tears down as soon as it sees
@@ -578,44 +763,17 @@ void ECAdapter::pdoSyncProc()
         if (std::chrono::steady_clock::now() > nextPdoTime + cycle)
             nextPdoTime = std::chrono::steady_clock::now();
 
-        IECDataProc* proc = pdoCallback.load(std::memory_order_acquire);
-
         int wkc = 0;
         int64_t timestampUs = 0;
+
         {
             std::lock_guard lock(bus.mtx);
-
-            if (proc != nullptr)
-            {
-                for (const EcSlaveInfo & info : slaves)
-                {
-                    if (!info.op)
-                        continue;
-
-                    ec_slavet& sl = bus.ctx.slavelist[info.slave];
-                    if (sl.outputs != nullptr && sl.Obytes > 0)
-                        proc->onWrite(info.slave, sl.outputs, sl.Obytes);
-                }
-            }
 
             ecx_send_processdata(&bus.ctx);
             wkc = ecx_receive_processdata(&bus.ctx, EC_TIMEOUTRET);
 
-            if (proc != nullptr)
-            {
-                timestampUs = std::chrono::duration_cast<std::chrono::microseconds>(
-                    std::chrono::steady_clock::now().time_since_epoch()).count();
-
-                for (const EcSlaveInfo & info : slaves)
-                {
-                    if (!info.op)
-                        continue;
-
-                    ec_slavet& sl = bus.ctx.slavelist[info.slave];
-                    if (sl.inputs != nullptr && sl.Ibytes > 0)
-                        proc->onRead(info.slave, sl.inputs, sl.Ibytes, timestampUs);
-                }
-            }
+            timestampUs = std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
 
             // DC phase trim: slow proportional correction of the average send phase,
             // but a residual offset remains when the host clock and the DC reference clock have a frequency difference.
@@ -643,9 +801,31 @@ void ECAdapter::pdoSyncProc()
             }
         }
 
-        // Outside the bus lock so user callbacks do not block SDO.
-        if (proc != nullptr)
-            proc->onCycleEnd(timestampUs);
+        // Publish outside the bus lock. The process image is stable until the
+        // next send, which only this thread performs.
+        if (rwMem != nullptr && rwMem->isOpen())
+        {
+            const auto * inputs  = bus.ctx.grouplist[0].inputs;
+            const auto * outputs = bus.ctx.grouplist[0].outputs;
+
+            if (!rwMem->publishPdo(timestampUs,
+                                   wkc < 0 ? 0u : static_cast<uint32_t>(wkc),
+                                   inputs,
+                                   static_cast<uint16_t>(bus.ctx.grouplist[0].Ibytes),
+                                   outputs,
+                                   static_cast<uint16_t>(bus.ctx.grouplist[0].Obytes))
+                && !pdoPublishWarned)
+            {
+                pdoPublishWarned = true;
+                std::fprintf(stderr,
+                             "PDO frame not published: I=%d O=%d; shared-memory "
+                             "limits are I=%u O=%u\n",
+                             bus.ctx.grouplist[0].Ibytes,
+                             bus.ctx.grouplist[0].Obytes,
+                             GCMServerRWMem::kMaxPdoInputBytes,
+                             GCMServerRWMem::kMaxPdoOutputBytes);
+            }
+        }
 
         runtime.lastWkc.store(static_cast<uint16_t>(wkc < 0 ? 0 : wkc), std::memory_order_relaxed);
         runtime.pdoHealthy.store(wkc >= static_cast<int>(bus.expectedWkc),std::memory_order_relaxed);
