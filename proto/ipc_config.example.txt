@@ -1,0 +1,13 @@
+# Example IpcConfig in protobuf text format.
+# Used by:
+#   gcm_shm_client --config proto/ipc_config.example.txt
+# to validate the descriptor published by the server against a requested
+# configuration. The data plane currently uses these compile-time values.
+
+pdo_queue_depth: 30000
+sdo_queue_depth: 10000
+sdo_response_queue_depth: 10000
+max_slaves: 16
+pdo_input_bytes: 1024
+pdo_output_bytes: 512
+sdo_data_bytes: 256

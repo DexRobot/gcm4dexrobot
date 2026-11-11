@@ -1,0 +1,38 @@
+/**
+* This software is dual-licensed under GPLv3 and a commercial
+* license. See the file LICENSE.md distributed with this software for
+* full license information.
+**/
+
+syntax = "proto3";
+
+package dexrobot.ipc;
+
+// Runtime sizing of the shared-memory IPC segment. The server loads this
+// (binary or text format) before creating the segment; clients obtain the
+// effective layout from SegmentDescriptor in the segment header.
+message IpcConfig {
+    uint32 pdo_queue_depth          = 1;
+    uint32 sdo_queue_depth          = 2;
+    uint32 sdo_response_queue_depth = 3;
+    uint32 max_slaves               = 4;
+    uint32 pdo_input_bytes          = 5;
+    uint32 pdo_output_bytes         = 6;
+    uint32 sdo_data_bytes           = 7;
+}
+
+// Immutable descriptor published by the server once the segment exists.
+// It is serialized into the shared segment; clients read it after shmat()
+// and use it to adapt to runtime-configured queue depths and entry sizes.
+message SegmentDescriptor {
+    uint32 layout_version            = 1;
+    uint32 key                       = 2;
+    uint64 segment_size              = 3;
+    IpcConfig config                 = 4;
+    uint64 pdo_slot_stride           = 5;
+    uint64 sdo_slot_stride           = 6;
+    uint64 sdo_response_slot_stride  = 7;
+    uint64 pdo_frames_offset         = 8;
+    uint64 sdo_requests_offset       = 9;
+    uint64 sdo_responses_offset      = 10;
+}

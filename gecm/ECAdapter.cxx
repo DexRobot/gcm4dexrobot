@@ -11,6 +11,7 @@
 #include "ECAdapter.hxx"
 #include "GCMServerRWMem.hxx"
 #include "cpu_utils.hxx"
+#include "gcm_ipc.pb.h"
 
 #include <cstdlib>
 
@@ -122,10 +123,6 @@ void ECAdapter::signalSlaveScanStop()
 
 void ECAdapter::teardownBus()
 {
-    // The SDO worker uses the bus through bus.mtx; stop it before touching
-    // the bus or destroying the shared segment.
-    stopSdoWorker();
-
     // start() and close() may both reach here around the same time.
     std::lock_guard lock(teardownMtx);
 
@@ -206,7 +203,39 @@ bool ECAdapter::initSharedMemory()
 
     if (!rwMem->publishLayout(layout))
     {
-        rwMem.reset();
+        closeSharedMemory();
+        return false;
+    }
+
+    const GCMServerRWMem::LayoutDescription description = rwMem->describe();
+
+    dexrobot::ipc::SegmentDescriptor descriptor;
+    descriptor.set_layout_version(description.layoutVersion);
+    descriptor.set_key(description.key);
+    descriptor.set_segment_size(description.segmentSize);
+
+    auto *config = descriptor.mutable_config();
+    config->set_pdo_queue_depth(description.config.pdoQueueDepth);
+    config->set_sdo_queue_depth(description.config.sdoQueueDepth);
+    config->set_sdo_response_queue_depth(description.config.sdoResponseQueueDepth);
+    config->set_max_slaves(description.config.maxSlaves);
+    config->set_pdo_input_bytes(description.config.pdoInputBytes);
+    config->set_pdo_output_bytes(description.config.pdoOutputBytes);
+    config->set_sdo_data_bytes(description.config.sdoDataBytes);
+
+    descriptor.set_pdo_slot_stride(description.pdoSlotStride);
+    descriptor.set_sdo_slot_stride(description.sdoSlotStride);
+    descriptor.set_sdo_response_slot_stride(description.sdoResponseSlotStride);
+    descriptor.set_pdo_frames_offset(description.pdoFramesOffset);
+    descriptor.set_sdo_requests_offset(description.sdoRequestsOffset);
+    descriptor.set_sdo_responses_offset(description.sdoResponsesOffset);
+
+    std::string payload;
+    if (!descriptor.SerializeToString(&payload)
+        || !rwMem->publishDescriptor(payload.data(), payload.size())
+        || !rwMem->publishRendezvous())
+    {
+        closeSharedMemory();
         return false;
     }
 
@@ -223,101 +252,128 @@ void ECAdapter::closeSharedMemory()
     }
 }
 
-void ECAdapter::startSdoWorker()
+void ECAdapter::processSdoSlice(const std::chrono::steady_clock::time_point nextDeadline)
 {
-    if (sdoRunning.exchange(true, std::memory_order_relaxed))
+    if (rwMem == nullptr || !rwMem->isOpen())
         return;
 
-    if (sdoThread.joinable())
-        sdoThread.join();
+    const auto now = std::chrono::steady_clock::now();
 
-    sdoThread = std::thread([this] { sdoProc(); });
-}
+    // Do not start a transfer that cannot finish before the next PDO deadline.
+    const auto remainingUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(nextDeadline - now).count();
 
-void ECAdapter::stopSdoWorker()
-{
-    sdoRunning.store(false, std::memory_order_relaxed);
-    if (sdoThread.joinable())
-        sdoThread.join();
-}
-
-void ECAdapter::sdoProc()
-{
-    while (sdoRunning.load(std::memory_order_relaxed))
+    // The call itself may overrun the deadline by up to sdoTimeoutUs; it is
+    // never allowed to start with less than the guard left in the cycle.
+    if (remainingUs < static_cast<int64_t>(cfg.sdoGuardUs))
     {
-        bool handled = false;
-
-        if (rwMem != nullptr && rwMem->isOpen())
-        {
-            GCMServerRWMem::SdoRequest request;
-            uint64_t sequence = 0;
-
-            if (rwMem->peekSdo(request, sequence))
-            {
-                GCMServerRWMem::SdoResponse response;
-                response.requestSequence = sequence;
-                response.slave           = request.slave;
-                response.index           = request.index;
-                response.subindex        = request.subindex;
-                response.read            = request.read;
-
-                int32_t status = -1;
-                int32_t native = 0;
-
-                if (request.slave < 1
-                    || request.slave > bus.ctx.slavecount
-                    || request.dataLength > GCMServerRWMem::kMaxSdoDataBytes)
-                {
-                    native = -EINVAL;
-                }
-                else
-                {
-                    std::lock_guard lock(bus.mtx);
-
-                    if (request.read != 0)
-                    {
-                        int size = static_cast<int>(GCMServerRWMem::kMaxSdoDataBytes);
-                        native = ecx_SDOread(&bus.ctx, request.slave, request.index,
-                                             request.subindex,
-                                             request.completeAccess != 0,
-                                             &size, response.data, EC_TIMEOUTRXM);
-                        if (native > 0)
-                        {
-                            status = 1;
-                            response.dataLength = static_cast<uint16_t>(
-                                std::min(size,
-                                         static_cast<int>(GCMServerRWMem::kMaxSdoDataBytes)));
-                        }
-                    }
-                    else
-                    {
-                        native = ecx_SDOwrite(&bus.ctx, request.slave, request.index,
-                                              request.subindex,
-                                              request.completeAccess != 0,
-                                              request.dataLength, request.data,
-                                              EC_TIMEOUTRXM);
-                        status = native > 0 ? 1 : -1;
-                    }
-                }
-
-                response.status      = status;
-                response.nativeCode  = native;
-                response.timestampUs =
-                    std::chrono::duration_cast<std::chrono::microseconds>(
-                        std::chrono::steady_clock::now().time_since_epoch()).count();
-
-                // Publish the completion before marking the request done so a
-                // producer that polls the request status can immediately find
-                // the matching response.
-                rwMem->publishSdoResponse(response);
-                rwMem->completeSdo(sequence, status, native);
-                handled = true;
-            }
-        }
-
-        if (!handled)
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return;
     }
+
+    if (now < sdoState.retryAt)
+        return;
+
+    GCMServerRWMem::SdoRequest request;
+    uint64_t sequence = 0;
+
+    if (!rwMem->peekSdo(request, sequence))
+    {
+        sdoState = SdoCycleState{};
+        return;
+    }
+
+    if (sequence != sdoState.sequence)
+    {
+        sdoState.sequence = sequence;
+        sdoState.attempts = 0;
+    }
+
+    GCMServerRWMem::SdoResponse response;
+    response.requestSequence = sequence;
+    response.slave           = request.slave;
+    response.index           = request.index;
+    response.subindex        = request.subindex;
+    response.read            = request.read;
+
+    int32_t status = -1;
+    int32_t native = 0;
+
+    if (request.slave < 1
+        || request.slave > bus.ctx.slavecount
+        || request.dataLength > GCMServerRWMem::kMaxSdoDataBytes)
+    {
+        native = -EINVAL;
+    }
+    else if (request.read != 0)
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        int size = static_cast<int>(GCMServerRWMem::kMaxSdoDataBytes);
+        native = ecx_SDOread(&bus.ctx, request.slave, request.index,
+                             request.subindex,
+                             request.completeAccess != 0,
+                             &size, response.data,
+                             static_cast<int>(cfg.sdoTimeoutUs));
+        startDebug("SDO read seq=" + std::to_string(sequence)
+                   + " native=" + std::to_string(native)
+                   + " elapsedUs=" + std::to_string(
+                         std::chrono::duration_cast<std::chrono::microseconds>(
+                             std::chrono::steady_clock::now() - t0).count()));
+        if (native > 0)
+        {
+            status = 1;
+            response.dataLength = static_cast<uint16_t>(
+                std::min(size, static_cast<int>(GCMServerRWMem::kMaxSdoDataBytes)));
+        }
+    }
+    else
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        native = ecx_SDOwrite(&bus.ctx, request.slave, request.index,
+                              request.subindex,
+                              request.completeAccess != 0,
+                              request.dataLength, request.data,
+                              static_cast<int>(cfg.sdoTimeoutUs));
+        startDebug("SDO write seq=" + std::to_string(sequence)
+                   + " native=" + std::to_string(native)
+                   + " elapsedUs=" + std::to_string(
+                         std::chrono::duration_cast<std::chrono::microseconds>(
+                             std::chrono::steady_clock::now() - t0).count()));
+        status = native > 0 ? 1 : -1;
+    }
+
+    if (std::chrono::steady_clock::now() > nextDeadline)
+    {
+        startDebug("SDO slice overran the PDO deadline by "
+                   + std::to_string(
+                         std::chrono::duration_cast<std::chrono::microseconds>(
+                             std::chrono::steady_clock::now() - nextDeadline).count())
+                   + " us");
+    }
+
+    // Only a mailbox timeout is worth retrying. An SDO abort (native 0) or an
+    // invalid request is final.
+    if (status != 1 && native == EC_TIMEOUT)
+    {
+        ++sdoState.attempts;
+        if (sdoState.attempts < cfg.sdoMaxAttempts)
+        {
+            sdoState.retryAt = std::chrono::steady_clock::now()
+                               + std::chrono::milliseconds(cfg.sdoRetryDelayMs);
+            return;
+        }
+    }
+
+    response.status      = status;
+    response.nativeCode  = native;
+    response.timestampUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+
+    // Publish the completion before marking the request done so a producer
+    // that polls the request status can immediately find the response.
+    rwMem->publishSdoResponse(response);
+    rwMem->completeSdo(sequence, status, native);
+    sdoState = SdoCycleState{};
 }
 
 AdapterType ECAdapter::type()
@@ -505,10 +561,10 @@ bool ECAdapter::start()
         if (!initSharedMemory())
         {
             return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Environment, ConnectStage::ConfigMap,
-                        "failed to create the shared memory segment",
-                        "GCMServerRWMem::open(key=0x47434D52)",
-                        "check System V shared memory limits and stale segments "
-                        "(ipcs -m / ipcrm -M 0x47434D52)");
+                        "failed to initialize the shared-memory IPC service",
+                        "GCMServerRWMem/GCMServerControlServer startup failed",
+                        "check System V shared memory limits (ipcs -m), stale segments "
+                        "(ipcrm -M 0x47434D52), and the control socket path");
         }
 
         if (cfg.dcSync)
@@ -636,7 +692,6 @@ bool ECAdapter::start()
     ecx_readstate(&bus.ctx);
     errors.clear();
     runtime.pdoHealthy.store(runtime.lastWkc.load() >= bus.expectedWkc, std::memory_order_relaxed);
-    startSdoWorker();
     current_state = READY;
     return true;
 }
@@ -648,7 +703,6 @@ bool ECAdapter::close()
     stopRequested.store(true, std::memory_order_relaxed);
     signalSlaveScanStop();
 
-    stopSdoWorker();
     stopListen();
 
     // start() owns the bus while scanning; it tears down as soon as it sees
@@ -766,43 +820,41 @@ void ECAdapter::pdoSyncProc()
         int wkc = 0;
         int64_t timestampUs = 0;
 
+        // This thread is the only owner of the SOEM context: no PDO/SDO
+        // mutex is needed here anymore.
+        ecx_send_processdata(&bus.ctx);
+        wkc = ecx_receive_processdata(&bus.ctx, EC_TIMEOUTRET);
+
+        timestampUs = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+
+        // DC phase trim: slow proportional correction of the average send phase,
+        // but a residual offset remains when the host clock and the DC reference clock have a frequency difference.
+        if (cfg.dcSync)
         {
-            std::lock_guard lock(bus.mtx);
+            int64_t phase = bus.ctx.DCtime % cycleNs;
+            if (phase < 0)
+                phase += cycleNs;
 
-            ecx_send_processdata(&bus.ctx);
-            wkc = ecx_receive_processdata(&bus.ctx, EC_TIMEOUTRET);
+            int64_t err = phase;
+            if (err > cycleNs / 2)
+                err -= cycleNs;
+            else if (err < -cycleNs / 2)
+                err += cycleNs;
 
-            timestampUs = std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
-
-            // DC phase trim: slow proportional correction of the average send phase,
-            // but a residual offset remains when the host clock and the DC reference clock have a frequency difference.
-            if (cfg.dcSync)
-            {
-                int64_t phase = bus.ctx.DCtime % cycleNs;
-                if (phase < 0)
-                    phase += cycleNs;
-
-                int64_t err = phase;
-                if (err > cycleNs / 2)
-                    err -= cycleNs;
-                else if (err < -cycleNs / 2)
-                    err += cycleNs;
-
-                dcTrimNs = -err / 1000;
-                if (dcTrimNs > 1000)
-                    dcTrimNs = 1000;
-                else if (dcTrimNs < -1000)
-                    dcTrimNs = -1000;
-            }
-            else
-            {
-                dcTrimNs = 0;
-            }
+            dcTrimNs = -err / 1000;
+            if (dcTrimNs > 1000)
+                dcTrimNs = 1000;
+            else if (dcTrimNs < -1000)
+                dcTrimNs = -1000;
+        }
+        else
+        {
+            dcTrimNs = 0;
         }
 
-        // Publish outside the bus lock. The process image is stable until the
-        // next send, which only this thread performs.
+        // The process image is stable until the next send, which only this
+        // thread performs.
         if (rwMem != nullptr && rwMem->isOpen())
         {
             const auto * inputs  = bus.ctx.grouplist[0].inputs;
@@ -831,6 +883,11 @@ void ECAdapter::pdoSyncProc()
         runtime.pdoHealthy.store(wkc >= static_cast<int>(bus.expectedWkc),std::memory_order_relaxed);
 
         nextPdoTime += cycle + std::chrono::nanoseconds(dcTrimNs);
+
+        // Run SDO only in the slack before the next deadline. The call is
+        // bounded by cfg.sdoTimeoutUs, so a slow mailbox cannot stall the
+        // control loop for more than one short slice.
+        processSdoSlice(nextPdoTime);
     }
 }
 

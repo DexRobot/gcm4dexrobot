@@ -15,6 +15,24 @@ find_package(Protobuf REQUIRED)
 find_package(Threads REQUIRED)
 
 # ---------------------------------------------------------------------------
+# IPC control/configuration schema (protobuf)
+#
+# The data plane stays raw fixed-offset shared memory; protobuf is used for
+# the runtime IPC configuration and the future control/authorization protocol.
+# ---------------------------------------------------------------------------
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/proto/gcm_ipc.proto")
+    protobuf_generate_cpp(GCM_IPC_PROTO_SRCS GCM_IPC_PROTO_HDRS
+        "${CMAKE_CURRENT_SOURCE_DIR}/proto/gcm_ipc.proto")
+
+    add_library(gcm_ipc_proto STATIC ${GCM_IPC_PROTO_SRCS} ${GCM_IPC_PROTO_HDRS})
+    target_link_libraries(gcm_ipc_proto PUBLIC protobuf::libprotobuf)
+    target_include_directories(gcm_ipc_proto PUBLIC
+        "${CMAKE_CURRENT_BINARY_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/proto"
+    )
+endif()
+
+# ---------------------------------------------------------------------------
 # SOEM 2.0（vendored）
 # ---------------------------------------------------------------------------
 set(SOEM_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
@@ -62,6 +80,9 @@ if(GCM4DexRobot_SOURCES)
     )
 
     target_link_libraries(GCM4DexRobot PRIVATE soem protobuf::libprotobuf Threads::Threads)
+    if(TARGET gcm_ipc_proto)
+        target_link_libraries(GCM4DexRobot PRIVATE gcm_ipc_proto)
+    endif()
 
     set_target_properties(GCM4DexRobot PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}"
@@ -100,6 +121,30 @@ if(GCM4DexRobot_SOURCES)
     )
 else()
     message(STATUS "No sources under gecm/ yet - target 'GCM4DexRobot' not created.")
+endif()
+
+# ---------------------------------------------------------------------------
+# Shared-memory reference client (development / integration tool)
+# ---------------------------------------------------------------------------
+if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/gcm_shm_client.cxx")
+    add_executable(GCMShmClient
+        tools/gcm_shm_client.cxx
+        server/GCMServerRWMem.cxx
+    )
+
+    target_include_directories(GCMShmClient PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/server
+    )
+
+    target_link_libraries(GCMShmClient PRIVATE Threads::Threads)
+    if(TARGET gcm_ipc_proto)
+        target_link_libraries(GCMShmClient PRIVATE gcm_ipc_proto)
+    endif()
+    target_compile_definitions(GCMShmClient PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+
+    set_target_properties(GCMShmClient PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}"
+    )
 endif()
 
 # ---------------------------------------------------------------------------

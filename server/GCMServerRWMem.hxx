@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace DexRobot
@@ -41,7 +42,16 @@ class GCMServerRWMem final
 public:
     static constexpr key_t kDefaultKey = 0x47434D52;   // "GCMR"
     static constexpr uint32_t kMagic = 0x47434D52;
-    static constexpr uint32_t kLayoutVersion = 2;      // v2: SDO read + responses
+    static constexpr uint32_t kLayoutVersion = 3;      // v3: SysV rendezvous + descriptor blob
+
+    // Rendezvous file published by the server so clients can discover the
+    // actual shmid/key without a control socket. Override with the
+    // GCM4DR_SHM_RENDEZVOUS environment variable or the open() argument.
+    static constexpr const char *kDefaultRendezvousPath = "/tmp/gcm4dr-ipc.rendezvous";
+
+    // Protobuf-encoded SegmentDescriptor stored inside the segment (written
+    // once by the server, read by clients after attach).
+    static constexpr uint32_t kMaxDescriptorBytes = 4096;
 
     // 1 kHz PDO rate: 30 s of history and 10 s of SDO buffering.
     static constexpr uint32_t kPdoQueueDepth = 1000 * 30;
@@ -52,6 +62,37 @@ public:
     static constexpr uint32_t kMaxPdoInputBytes = 1024;
     static constexpr uint32_t kMaxPdoOutputBytes = 512;
     static constexpr uint32_t kMaxSdoDataBytes = 256;
+
+    // Effective queue sizing. Today these mirror the compile-time constants;
+    // they are exposed so the control protocol can publish a descriptor and
+    // clients can validate a requested IpcConfig. The data plane itself is
+    // still fixed-layout.
+    struct Config
+    {
+        uint32_t pdoQueueDepth         = kPdoQueueDepth;
+        uint32_t sdoQueueDepth         = kSdoQueueDepth;
+        uint32_t sdoResponseQueueDepth = kSdoResponseQueueDepth;
+        uint32_t maxSlaves             = kMaxSlaves;
+        uint32_t pdoInputBytes         = kMaxPdoInputBytes;
+        uint32_t pdoOutputBytes        = kMaxPdoOutputBytes;
+        uint32_t sdoDataBytes          = kMaxSdoDataBytes;
+    };
+
+    // Plain description of the mapped segment. The control server turns this
+    // into the protobuf SegmentDescriptor sent during the handshake.
+    struct LayoutDescription
+    {
+        uint32_t layoutVersion          = kLayoutVersion;
+        uint32_t key                    = static_cast<uint32_t>(kDefaultKey);
+        uint64_t segmentSize            = 0;
+        Config   config;
+        uint64_t pdoFramesOffset        = 0;
+        uint64_t pdoSlotStride          = 0;
+        uint64_t sdoRequestsOffset      = 0;
+        uint64_t sdoSlotStride          = 0;
+        uint64_t sdoResponsesOffset     = 0;
+        uint64_t sdoResponseSlotStride  = 0;
+    };
 
     // Where each slave's process data lives inside PdoFrame::inputs/outputs.
     struct SlaveLayout
@@ -117,13 +158,32 @@ public:
     GCMServerRWMem & operator=(const GCMServerRWMem &) = delete;
 
     // createIfMissing = true: create the segment, or take over a stale one.
-    // createIfMissing = false: attach to an existing segment (client).
-    bool open(bool createIfMissing);
+    // createIfMissing = false: attach to an existing segment (client); the
+    // shmid/key is discovered through the rendezvous file when possible, and
+    // the segment is mapped with shmat() directly.
+    // rendezvousPath: empty means GCM4DR_SHM_RENDEZVOUS or the default path.
+    bool open(bool createIfMissing, const std::string &rendezvousPath = {});
     void close();
 
     [[nodiscard]] bool isOpen() const noexcept { return header_ != nullptr; }
     [[nodiscard]] key_t key() const noexcept { return key_; }
+    [[nodiscard]] const std::string & rendezvousPath() const noexcept
+    {
+        return rendezvousPath_;
+    }
     [[nodiscard]] size_t segmentSize() const noexcept;
+
+    // Describes the effective layout. Offsets are valid once open() succeeded.
+    [[nodiscard]] LayoutDescription describe() const;
+
+    // Protobuf SegmentDescriptor stored in the segment (server writes once,
+    // clients read after attach).
+    bool publishDescriptor(const void *data, size_t length);
+    bool readDescriptor(std::vector<uint8_t> &data) const;
+
+    // Owner only: write the rendezvous file. Call it after the layout and
+    // descriptor are published, so clients never observe a half-ready segment.
+    bool publishRendezvous();
 
     // ---- PDO queue: server produces, clients consume --------------------
     bool publishLayout(const std::vector<SlaveLayout> &layout);
@@ -186,6 +246,10 @@ private:
         uint64_t sdoResponsesOffset = 0;
         int32_t  ownerPid = 0;
 
+        // Protobuf SegmentDescriptor, written once by the server.
+        uint32_t descriptorLength = 0;
+        uint8_t  descriptor[kMaxDescriptorBytes] = {};
+
         // Mutable state.
         uint32_t layoutCount = 0;
         SlaveLayout layout[kMaxSlaves] = {};
@@ -213,6 +277,7 @@ private:
     SharedHeader *header_{ nullptr };
     void *   base_{ nullptr };
     bool     owner_{ false };
+    std::string rendezvousPath_;
 };
 
 } // namespace DexRobot

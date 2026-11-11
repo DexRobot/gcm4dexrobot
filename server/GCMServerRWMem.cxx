@@ -12,13 +12,17 @@
 
 #include <sys/ipc.h>
 #include <sys/shm.h>
+#include <sys/stat.h>
 
 #include <atomic>
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <limits>
+#include <string>
 #include <unistd.h>
 
 namespace DexRobot
@@ -40,6 +44,88 @@ bool processAlive(const int32_t pid)
     return errno == EPERM;
 }
 
+std::string resolveRendezvousPath(const std::string &path)
+{
+    if (!path.empty())
+        return path;
+
+    const char *env = std::getenv("GCM4DR_SHM_RENDEZVOUS");
+    return env != nullptr ? env : GCMServerRWMem::kDefaultRendezvousPath;
+}
+
+bool writeRendezvous(const std::string &path, const key_t key, const int shmid)
+{
+    if (path.empty())
+        return true;
+
+    const std::string temporary = path + ".tmp." + std::to_string(::getpid());
+
+    std::ofstream out(temporary, std::ios::trunc);
+    if (!out)
+        return false;
+
+    out << "GCM4DR-IPC\n"
+        << "version=" << GCMServerRWMem::kLayoutVersion << "\n"
+        << "key=0x" << std::hex << static_cast<unsigned>(key) << std::dec << "\n"
+        << "shmid=" << shmid << "\n";
+    out.close();
+
+    if (!out)
+    {
+        std::remove(temporary.c_str());
+        return false;
+    }
+
+    (void)::chmod(temporary.c_str(), 0666);
+
+    if (std::rename(temporary.c_str(), path.c_str()) != 0)
+    {
+        std::remove(temporary.c_str());
+        return false;
+    }
+
+    return true;
+}
+
+bool readRendezvous(const std::string &path, key_t &key, int &shmid)
+{
+    if (path.empty())
+        return false;
+
+    std::ifstream in(path);
+    if (!in)
+        return false;
+
+    std::string line;
+    if (!std::getline(in, line) || line != "GCM4DR-IPC")
+        return false;
+
+    bool haveKey = false;
+    bool haveShmid = false;
+
+    while (std::getline(in, line))
+    {
+        if (line.rfind("key=", 0) == 0)
+        {
+            key = static_cast<key_t>(std::strtoul(line.c_str() + 4, nullptr, 0));
+            haveKey = true;
+        }
+        else if (line.rfind("shmid=", 0) == 0)
+        {
+            shmid = static_cast<int>(std::strtol(line.c_str() + 6, nullptr, 10));
+            haveShmid = true;
+        }
+    }
+
+    return haveKey && haveShmid;
+}
+
+void removeRendezvous(const std::string &path)
+{
+    if (!path.empty())
+        (void)::unlink(path.c_str());
+}
+
 } // namespace
 
 GCMServerRWMem::GCMServerRWMem(const key_t key)
@@ -55,6 +141,71 @@ GCMServerRWMem::~GCMServerRWMem()
 size_t GCMServerRWMem::alignUp(const size_t value, const size_t alignment)
 {
     return (value + alignment - 1) & ~(alignment - 1);
+}
+
+GCMServerRWMem::LayoutDescription GCMServerRWMem::describe() const
+{
+    LayoutDescription description;
+
+    description.layoutVersion         = kLayoutVersion;
+    description.key                   = static_cast<uint32_t>(key_);
+    description.segmentSize           = segmentSize();
+    description.pdoSlotStride         = sizeof(PdoFrame);
+    description.sdoSlotStride         = sizeof(SdoRequest);
+    description.sdoResponseSlotStride = sizeof(SdoResponse);
+
+    if (header_ != nullptr)
+    {
+        description.pdoFramesOffset    = header_->pdoFramesOffset;
+        description.sdoRequestsOffset  = header_->sdoRequestsOffset;
+        description.sdoResponsesOffset = header_->sdoResponsesOffset;
+    }
+
+    return description;
+}
+
+bool GCMServerRWMem::publishRendezvous()
+{
+    if (header_ == nullptr || !owner_ || shmId_ < 0 || rendezvousPath_.empty())
+        return false;
+
+    return writeRendezvous(rendezvousPath_, key_, shmId_);
+}
+
+bool GCMServerRWMem::publishDescriptor(const void *data, const size_t length)
+{
+    if (header_ == nullptr || data == nullptr || length == 0
+        || length > kMaxDescriptorBytes)
+    {
+        return false;
+    }
+
+    std::memcpy(header_->descriptor, data, length);
+
+    std::atomic_thread_fence(std::memory_order_release);
+    std::atomic_ref<uint32_t>(header_->descriptorLength)
+        .store(static_cast<uint32_t>(length), std::memory_order_release);
+    return true;
+}
+
+bool GCMServerRWMem::readDescriptor(std::vector<uint8_t> &data) const
+{
+    if (header_ == nullptr)
+        return false;
+
+    const uint32_t length =
+        std::atomic_ref<uint32_t>(header_->descriptorLength)
+            .load(std::memory_order_acquire);
+
+    if (length == 0 || length > kMaxDescriptorBytes)
+        return false;
+
+    data.resize(length);
+    std::memcpy(data.data(), header_->descriptor, length);
+
+    std::atomic_thread_fence(std::memory_order_acquire);
+    return std::atomic_ref<uint32_t>(header_->descriptorLength)
+               .load(std::memory_order_acquire) == length;
 }
 
 size_t GCMServerRWMem::segmentSize() const noexcept
@@ -157,10 +308,12 @@ bool GCMServerRWMem::validate(const SharedHeader *header, const size_t size) con
                   alignof(SdoResponse));
 }
 
-bool GCMServerRWMem::open(const bool createIfMissing)
+bool GCMServerRWMem::open(const bool createIfMissing, const std::string &rendezvousPath)
 {
     if (header_ != nullptr)
         return true;
+
+    rendezvousPath_ = resolveRendezvousPath(rendezvousPath);
 
     const size_t size = segmentSize();
     int id = -1;
@@ -183,9 +336,9 @@ bool GCMServerRWMem::open(const bool createIfMissing)
             if (existing == reinterpret_cast<void *>(-1))
                 return false;
 
-            auto *header = static_cast<SharedHeader *>(existing);
-            const bool valid = validate(header, size);
-            const bool alive = valid && processAlive(header->ownerPid);
+            auto *existingHeader = static_cast<SharedHeader *>(existing);
+            const bool valid = validate(existingHeader, size);
+            const bool alive = valid && processAlive(existingHeader->ownerPid);
 
             ::shmdt(existing);
 
@@ -210,6 +363,33 @@ bool GCMServerRWMem::open(const bool createIfMissing)
     }
     else
     {
+        // A client attaches to the published shmid directly. The rendezvous
+        // file is only discovery; the segment itself is mapped with shmat().
+        key_t publishedKey = key_;
+        int publishedId = -1;
+
+        if (readRendezvous(rendezvousPath_, publishedKey, publishedId)
+            && publishedId >= 0)
+        {
+            void *mapped = ::shmat(publishedId, nullptr, 0);
+            if (mapped != reinterpret_cast<void *>(-1))
+            {
+                auto *mappedHeader = static_cast<SharedHeader *>(mapped);
+                if (validate(mappedHeader, size))
+                {
+                    key_    = publishedKey;
+                    shmId_  = publishedId;
+                    header_ = mappedHeader;
+                    base_   = mapped;
+                    owner_  = false;
+                    return true;
+                }
+
+                ::shmdt(mapped);
+            }
+        }
+
+        // Fallback for a fixed-key deployment without a rendezvous file.
         id = ::shmget(key_, 0, 0);
         if (id < 0)
             return false;
@@ -243,6 +423,7 @@ bool GCMServerRWMem::open(const bool createIfMissing)
             ds.shm_perm.mode = 0666;
             (void)::shmctl(id, IPC_SET, &ds);
         }
+
     }
     else if (!validate(header, size))
     {
@@ -250,7 +431,6 @@ bool GCMServerRWMem::open(const bool createIfMissing)
         return false;
     }
 
-    key_    = key_;
     shmId_  = id;
     header_ = header;
     base_   = base;
@@ -269,6 +449,7 @@ void GCMServerRWMem::close()
         ::shmdt(base_);
         if (shmId_ >= 0)
             ::shmctl(shmId_, IPC_RMID, nullptr);
+        removeRendezvous(rendezvousPath_);
     }
     else
     {
@@ -279,6 +460,7 @@ void GCMServerRWMem::close()
     base_   = nullptr;
     shmId_  = -1;
     owner_  = false;
+    rendezvousPath_.clear();
 }
 
 bool GCMServerRWMem::publishLayout(const std::vector<SlaveLayout> &layout)

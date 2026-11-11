@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include <future>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -66,9 +67,7 @@ private:
 
     bool initSharedMemory();
     void closeSharedMemory();
-    void sdoProc();
-    void startSdoWorker();
-    void stopSdoWorker();
+    void processSdoSlice(std::chrono::steady_clock::time_point nextDeadline);
 
 public:
     ECAdapter() = delete;
@@ -94,6 +93,13 @@ private:
     {
         uint16_t cycleUs = 1000;
         bool     dcSync  = true;
+
+        // SDO is executed from the PDO thread in bounded slices, so its
+        // mailbox latency cannot stall the control cycle.
+        uint32_t sdoTimeoutUs    = 1200;  // max block time of one mailbox exchange
+        uint32_t sdoGuardUs      = 100;   // kept free before starting a slice
+        uint32_t sdoMaxAttempts  = 3;     // attempts before the request fails
+        uint32_t sdoRetryDelayMs = 2;     // delay between attempts
     };
 
     struct Bus
@@ -101,7 +107,6 @@ private:
         ecx_contextt ctx {};
         uint8_t      ioMap[4096] = {};
         uint16_t     expectedWkc = 0;
-        std::mutex   mtx;             // serializes PDO and SDO frames
     };
 
     struct Runtime
@@ -131,9 +136,18 @@ private:
     const volatile std::sig_atomic_t *externalStopFlag{nullptr};
 
     std::unique_ptr<GCMServerRWMem> rwMem;
-    std::thread                     sdoThread;
-    std::atomic<bool>               sdoRunning{false};
     bool                            pdoPublishWarned{false};
+
+    // State of the SDO request currently at the front of the shared queue.
+    // Only the PDO thread touches it.
+    struct SdoCycleState
+    {
+        uint64_t sequence = std::numeric_limits<uint64_t>::max();
+        uint32_t attempts = 0;
+        std::chrono::steady_clock::time_point retryAt{};
+    };
+
+    SdoCycleState sdoState;
 };
 
 }
