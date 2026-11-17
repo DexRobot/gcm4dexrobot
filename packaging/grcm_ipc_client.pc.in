@@ -1,0 +1,10 @@
+prefix=@GRCM_INSTALL_ROOT@
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: grcm_ipc_client
+Description: GRCM shared-memory IPC client for the EtherCAT server
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -lgrcm_ipc_client
+Cflags: -I${includedir}

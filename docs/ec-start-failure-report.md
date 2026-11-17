@@ -171,9 +171,9 @@ The broadcast write is re-asserted on every iteration until the whole chain is
 operational, for up to ~2 s:
 
 ```cpp
-constexpr int kOpMaxAttempts = 200;   // ~2 s with the 10 ms backoff
+constexpr int OP_MAX_ATTEMPTS = 200;   // ~2 s with the 10 ms backoff
 
-for (int i = 0; i < kOpMaxAttempts; ++i)
+for (int i = 0; i < OP_MAX_ATTEMPTS; ++i)
 {
     bus.ctx.slavelist[0].state = EC_STATE_OPERATIONAL;
     const int opWkc = ecx_writestate(&bus.ctx, 0);

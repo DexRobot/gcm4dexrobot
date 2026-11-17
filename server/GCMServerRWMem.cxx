@@ -12,17 +12,14 @@
 
 #include <sys/ipc.h>
 #include <sys/shm.h>
-#include <sys/stat.h>
 
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <limits>
-#include <string>
 #include <unistd.h>
 
 namespace DexRobot
@@ -31,7 +28,7 @@ namespace DexRobot
 namespace
 {
 
-constexpr uint64_t kInvalidSequence = std::numeric_limits<uint64_t>::max();
+constexpr uint64_t INVALID_SEQUENCE = std::numeric_limits<uint64_t>::max();
 
 bool processAlive(const int32_t pid)
 {
@@ -44,92 +41,39 @@ bool processAlive(const int32_t pid)
     return errno == EPERM;
 }
 
-std::string resolveRendezvousPath(const std::string &path)
+bool initProcessSharedMutex(pthread_mutex_t *mutex)
 {
-    if (!path.empty())
-        return path;
+    pthread_mutexattr_t attr;
+    if (pthread_mutexattr_init(&attr) != 0)
+        return false;
 
-    const char *env = std::getenv("GCM4DR_SHM_RENDEZVOUS");
-    return env != nullptr ? env : GCMServerRWMem::kDefaultRendezvousPath;
+    bool ok = pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED) == 0;
+    if (ok)
+        ok = pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST) == 0;
+    if (ok)
+        ok = pthread_mutex_init(mutex, &attr) == 0;
+
+    pthread_mutexattr_destroy(&attr);
+    return ok;
 }
 
-bool writeRendezvous(const std::string &path, const key_t key, const int shmid)
+bool lockRobust(pthread_mutex_t *mutex)
 {
-    if (path.empty())
+    const int rc = pthread_mutex_lock(mutex);
+
+    if (rc == EOWNERDEAD)
+    {
+        (void)pthread_mutex_consistent(mutex);
         return true;
-
-    const std::string temporary = path + ".tmp." + std::to_string(::getpid());
-
-    std::ofstream out(temporary, std::ios::trunc);
-    if (!out)
-        return false;
-
-    out << "GCM4DR-IPC\n"
-        << "version=" << GCMServerRWMem::kLayoutVersion << "\n"
-        << "key=0x" << std::hex << static_cast<unsigned>(key) << std::dec << "\n"
-        << "shmid=" << shmid << "\n";
-    out.close();
-
-    if (!out)
-    {
-        std::remove(temporary.c_str());
-        return false;
     }
 
-    (void)::chmod(temporary.c_str(), 0666);
-
-    if (std::rename(temporary.c_str(), path.c_str()) != 0)
-    {
-        std::remove(temporary.c_str());
-        return false;
-    }
-
-    return true;
-}
-
-bool readRendezvous(const std::string &path, key_t &key, int &shmid)
-{
-    if (path.empty())
-        return false;
-
-    std::ifstream in(path);
-    if (!in)
-        return false;
-
-    std::string line;
-    if (!std::getline(in, line) || line != "GCM4DR-IPC")
-        return false;
-
-    bool haveKey = false;
-    bool haveShmid = false;
-
-    while (std::getline(in, line))
-    {
-        if (line.rfind("key=", 0) == 0)
-        {
-            key = static_cast<key_t>(std::strtoul(line.c_str() + 4, nullptr, 0));
-            haveKey = true;
-        }
-        else if (line.rfind("shmid=", 0) == 0)
-        {
-            shmid = static_cast<int>(std::strtol(line.c_str() + 6, nullptr, 10));
-            haveShmid = true;
-        }
-    }
-
-    return haveKey && haveShmid;
-}
-
-void removeRendezvous(const std::string &path)
-{
-    if (!path.empty())
-        (void)::unlink(path.c_str());
+    return rc == 0;
 }
 
 } // namespace
 
-GCMServerRWMem::GCMServerRWMem(const key_t key)
-    : key_(key)
+GCMServerRWMem::GCMServerRWMem(const key_t key, const Config &config)
+    : key_(key), config_(config)
 {
 }
 
@@ -143,86 +87,49 @@ size_t GCMServerRWMem::alignUp(const size_t value, const size_t alignment)
     return (value + alignment - 1) & ~(alignment - 1);
 }
 
-GCMServerRWMem::LayoutDescription GCMServerRWMem::describe() const
+size_t GCMServerRWMem::headerOffset() noexcept
 {
-    LayoutDescription description;
-
-    description.layoutVersion         = kLayoutVersion;
-    description.key                   = static_cast<uint32_t>(key_);
-    description.segmentSize           = segmentSize();
-    description.pdoSlotStride         = sizeof(PdoFrame);
-    description.sdoSlotStride         = sizeof(SdoRequest);
-    description.sdoResponseSlotStride = sizeof(SdoResponse);
-
-    if (header_ != nullptr)
-    {
-        description.pdoFramesOffset    = header_->pdoFramesOffset;
-        description.sdoRequestsOffset  = header_->sdoRequestsOffset;
-        description.sdoResponsesOffset = header_->sdoResponsesOffset;
-    }
-
-    return description;
+    return alignUp(sizeof(PublicPrefix) + MAX_DESCRIPTOR_BYTES,
+                   alignof(SharedHeader));
 }
 
-bool GCMServerRWMem::publishRendezvous()
+size_t GCMServerRWMem::computeSize(const Config &config) noexcept
 {
-    if (header_ == nullptr || !owner_ || shmId_ < 0 || rendezvousPath_.empty())
-        return false;
+    size_t offset = headerOffset() + sizeof(SharedHeader);
 
-    return writeRendezvous(rendezvousPath_, key_, shmId_);
-}
+    offset = alignUp(offset, alignof(PdoFrame));
+    offset += static_cast<size_t>(config.pdoQueueDepth) * sizeof(PdoFrame);
 
-bool GCMServerRWMem::publishDescriptor(const void *data, const size_t length)
-{
-    if (header_ == nullptr || data == nullptr || length == 0
-        || length > kMaxDescriptorBytes)
-    {
-        return false;
-    }
+    offset = alignUp(offset, alignof(PdoOutputFrame));
+    offset += static_cast<size_t>(config.pdoOutputQueueDepth) * sizeof(PdoOutputFrame);
 
-    std::memcpy(header_->descriptor, data, length);
+    offset = alignUp(offset, alignof(SdoRequest));
+    offset += static_cast<size_t>(config.sdoQueueDepth) * sizeof(SdoRequest);
 
-    std::atomic_thread_fence(std::memory_order_release);
-    std::atomic_ref<uint32_t>(header_->descriptorLength)
-        .store(static_cast<uint32_t>(length), std::memory_order_release);
-    return true;
-}
+    offset = alignUp(offset, alignof(SdoResponse));
+    offset += static_cast<size_t>(config.sdoResponseQueueDepth) * sizeof(SdoResponse);
 
-bool GCMServerRWMem::readDescriptor(std::vector<uint8_t> &data) const
-{
-    if (header_ == nullptr)
-        return false;
-
-    const uint32_t length =
-        std::atomic_ref<uint32_t>(header_->descriptorLength)
-            .load(std::memory_order_acquire);
-
-    if (length == 0 || length > kMaxDescriptorBytes)
-        return false;
-
-    data.resize(length);
-    std::memcpy(data.data(), header_->descriptor, length);
-
-    std::atomic_thread_fence(std::memory_order_acquire);
-    return std::atomic_ref<uint32_t>(header_->descriptorLength)
-               .load(std::memory_order_acquire) == length;
+    return offset;
 }
 
 size_t GCMServerRWMem::segmentSize() const noexcept
 {
-    size_t offset = alignUp(sizeof(SharedHeader), alignof(PdoFrame));
-    offset += static_cast<size_t>(kPdoQueueDepth) * sizeof(PdoFrame);
-    offset = alignUp(offset, alignof(SdoRequest));
-    offset += static_cast<size_t>(kSdoQueueDepth) * sizeof(SdoRequest);
-    offset = alignUp(offset, alignof(SdoResponse));
-    offset += static_cast<size_t>(kSdoResponseQueueDepth) * sizeof(SdoResponse);
-    return offset;
+    if (header_ != nullptr)
+        return static_cast<size_t>(header_->totalSize);
+
+    return computeSize(config_);
 }
 
 GCMServerRWMem::PdoFrame * GCMServerRWMem::pdoFrames() const
 {
     return reinterpret_cast<PdoFrame *>(
         static_cast<char *>(base_) + header_->pdoFramesOffset);
+}
+
+GCMServerRWMem::PdoOutputFrame * GCMServerRWMem::pdoOutputs() const
+{
+    return reinterpret_cast<PdoOutputFrame *>(
+        static_cast<char *>(base_) + header_->pdoOutputOffset);
 }
 
 GCMServerRWMem::SdoRequest * GCMServerRWMem::sdoRequests() const
@@ -237,90 +144,344 @@ GCMServerRWMem::SdoResponse * GCMServerRWMem::sdoResponses() const
         static_cast<char *>(base_) + header_->sdoResponsesOffset);
 }
 
-bool GCMServerRWMem::initialize(SharedHeader *header, const size_t size)
+GCMServerRWMem::LayoutDescription GCMServerRWMem::describe() const
 {
-    // A fresh segment (or a re-created one) is zero filled; the kernel does
-    // that for newly created System V segments, but be explicit about it.
-    std::memset(header, 0, size);
+    LayoutDescription description;
 
-    header->magic                 = 0;   // published last
-    header->version               = kLayoutVersion;
-    header->headerSize            = static_cast<uint32_t>(sizeof(SharedHeader));
-    header->pdoDepth              = kPdoQueueDepth;
-    header->sdoDepth              = kSdoQueueDepth;
-    header->maxSlaves             = kMaxSlaves;
-    header->maxPdoInputBytes      = kMaxPdoInputBytes;
-    header->maxPdoOutputBytes     = kMaxPdoOutputBytes;
-    header->maxSdoDataBytes       = kMaxSdoDataBytes;
-    header->totalSize             = size;
-    header->pdoFramesOffset       = alignUp(sizeof(SharedHeader), alignof(PdoFrame));
-    header->sdoRequestsOffset     = alignUp(
-        header->pdoFramesOffset + static_cast<uint64_t>(kPdoQueueDepth) * sizeof(PdoFrame),
-        alignof(SdoRequest));
-    header->sdoResponsesOffset    = alignUp(
-        header->sdoRequestsOffset + static_cast<uint64_t>(kSdoQueueDepth) * sizeof(SdoRequest),
-        alignof(SdoResponse));
-    header->ownerPid              = static_cast<int32_t>(::getpid());
-    header->layoutCount           = 0;
-    header->pdoWriteSeq           = 0;
-    header->sdoResponseWriteSeq   = 0;
-    header->sdoHead               = 0;
-    header->sdoTail               = 0;
+    description.abiVersion    = ABI_VERSION;
+    description.layoutVersion = LAYOUT_VERSION;
+    description.key           = static_cast<uint32_t>(key_);
+    description.segmentSize   = segmentSize();
 
-    pthread_mutexattr_t attr;
-    if (pthread_mutexattr_init(&attr) != 0)
+    description.pdoSlotStride        = sizeof(PdoFrame);
+    description.pdoOutputSlotStride  = sizeof(PdoOutputFrame);
+    description.sdoSlotStride        = sizeof(SdoRequest);
+    description.sdoResponseSlotStride = sizeof(SdoResponse);
+
+    if (header_ != nullptr)
+    {
+        description.pdoFramesOffset   = header_->pdoFramesOffset;
+        description.pdoOutputOffset   = header_->pdoOutputOffset;
+        description.sdoRequestsOffset = header_->sdoRequestsOffset;
+        description.sdoResponsesOffset = header_->sdoResponsesOffset;
+
+        description.config.pdoQueueDepth         = header_->pdoDepth;
+        description.config.pdoOutputQueueDepth   = header_->pdoOutputDepth;
+        description.config.sdoQueueDepth         = header_->sdoDepth;
+        description.config.sdoResponseQueueDepth = header_->sdoResponseDepth;
+        description.config.maxSlaves             = header_->maxSlaves;
+        description.config.pdoInputBytes         = header_->maxPdoInputBytes;
+        description.config.pdoOutputBytes        = header_->maxPdoOutputBytes;
+        description.config.sdoDataBytes          = header_->maxSdoDataBytes;
+        description.config.pdoLayoutVersion      = header_->pdoLayoutVersion;
+        description.config.sdoLayoutVersion      = header_->sdoLayoutVersion;
+        description.config.slaveGroupEdition     = header_->slaveGroupEdition;
+
+        description.pdoLayoutVersion  = header_->pdoLayoutVersion;
+        description.sdoLayoutVersion  = header_->sdoLayoutVersion;
+        description.slaveGroupEdition = header_->slaveGroupEdition;
+    }
+    else
+    {
+        description.config = config_;
+        description.pdoLayoutVersion  = config_.pdoLayoutVersion;
+        description.sdoLayoutVersion  = config_.sdoLayoutVersion;
+        description.slaveGroupEdition = config_.slaveGroupEdition;
+
+        size_t offset = headerOffset() + sizeof(SharedHeader);
+        offset = alignUp(offset, alignof(PdoFrame));
+        description.pdoFramesOffset = offset;
+        offset += static_cast<size_t>(config_.pdoQueueDepth) * sizeof(PdoFrame);
+        offset = alignUp(offset, alignof(PdoOutputFrame));
+        description.pdoOutputOffset = offset;
+        offset += static_cast<size_t>(config_.pdoOutputQueueDepth) * sizeof(PdoOutputFrame);
+        offset = alignUp(offset, alignof(SdoRequest));
+        description.sdoRequestsOffset = offset;
+        offset += static_cast<size_t>(config_.sdoQueueDepth) * sizeof(SdoRequest);
+        offset = alignUp(offset, alignof(SdoResponse));
+        description.sdoResponsesOffset = offset;
+    }
+
+    return description;
+}
+
+bool GCMServerRWMem::probeSegment(const int shmid) noexcept
+{
+    if (shmid < 0)
         return false;
 
-    bool ok = pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED) == 0;
-    if (ok)
-        ok = pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST) == 0;
-    if (ok)
-        ok = pthread_mutex_init(&header->sdoMutex, &attr) == 0;
-
-    pthread_mutexattr_destroy(&attr);
-
-    if (!ok)
+    shmid_ds ds{};
+    if (::shmctl(shmid, IPC_STAT, &ds) != 0)
         return false;
+
+    void *base = ::shmat(shmid, nullptr, SHM_RDONLY);
+    if (base == reinterpret_cast<void *>(-1))
+        return false;
+
+    auto *prefix = static_cast<const PublicPrefix *>(base);
+    const uint32_t magic =
+        std::atomic_ref<uint32_t>(const_cast<uint32_t &>(prefix->magic))
+            .load(std::memory_order_acquire);
+
+    bool valid = magic == MAGIC
+                 && prefix->abi_version == ABI_VERSION
+                 && prefix->prefix_size == sizeof(PublicPrefix)
+                 && prefix->data_layout_version == LAYOUT_VERSION
+                 && prefix->segment_size >= sizeof(PublicPrefix) + MAX_DESCRIPTOR_BYTES
+                 && prefix->segment_size <= static_cast<uint64_t>(ds.shm_segsz);
+
+    if (valid)
+    {
+        const size_t headerOff = headerOffset();
+        if (headerOff + sizeof(SharedHeader) <= ds.shm_segsz)
+        {
+            auto *header = reinterpret_cast<const SharedHeader *>(
+                static_cast<const char *>(base) + headerOff);
+            valid = header->magic == MAGIC && header->version == LAYOUT_VERSION;
+        }
+        else
+        {
+            valid = false;
+        }
+    }
+
+    ::shmdt(base);
+    return valid;
+}
+
+bool GCMServerRWMem::publishDescriptor(const void *data, const size_t length)
+{
+    if (prefix_ == nullptr || data == nullptr || length == 0
+        || length > MAX_DESCRIPTOR_BYTES)
+    {
+        return false;
+    }
+
+    std::memcpy(static_cast<char *>(base_) + prefix_->descriptor_offset,
+                data, length);
 
     std::atomic_thread_fence(std::memory_order_release);
-    std::atomic_ref<uint32_t>(header->magic).store(kMagic, std::memory_order_release);
+    std::atomic_ref<uint32_t>(prefix_->descriptor_length)
+        .store(static_cast<uint32_t>(length), std::memory_order_release);
     return true;
 }
 
-bool GCMServerRWMem::validate(const SharedHeader *header, const size_t size) const
+bool GCMServerRWMem::readDescriptor(std::vector<uint8_t> &data) const
 {
-    const uint32_t magic =
-        std::atomic_ref<uint32_t>(const_cast<uint32_t &>(header->magic))
+    if (prefix_ == nullptr)
+        return false;
+
+    const uint32_t length =
+        std::atomic_ref<uint32_t>(prefix_->descriptor_length)
             .load(std::memory_order_acquire);
 
-    return magic == kMagic
-           && header->version == kLayoutVersion
-           && header->totalSize == size
-           && header->pdoDepth == kPdoQueueDepth
-           && header->sdoDepth == kSdoQueueDepth
-           && header->maxSlaves == kMaxSlaves
-           && header->maxPdoInputBytes == kMaxPdoInputBytes
-           && header->maxPdoOutputBytes == kMaxPdoOutputBytes
-           && header->maxSdoDataBytes == kMaxSdoDataBytes
-           && header->sdoResponsesOffset == alignUp(
-                  header->sdoRequestsOffset
-                      + static_cast<uint64_t>(kSdoQueueDepth) * sizeof(SdoRequest),
-                  alignof(SdoResponse));
+    if (length == 0 || length > MAX_DESCRIPTOR_BYTES)
+        return false;
+
+    data.resize(length);
+    std::memcpy(data.data(),
+                static_cast<const char *>(base_) + prefix_->descriptor_offset,
+                length);
+
+    std::atomic_thread_fence(std::memory_order_acquire);
+    return std::atomic_ref<uint32_t>(prefix_->descriptor_length)
+               .load(std::memory_order_acquire) == length;
 }
 
-bool GCMServerRWMem::open(const bool createIfMissing, const std::string &rendezvousPath)
+bool GCMServerRWMem::initialize(PublicPrefix *prefix, SharedHeader *header,
+                                const size_t size) const
+{
+    std::memset(prefix, 0, size);
+
+    prefix->magic               = 0;   // published last
+    prefix->abi_version         = ABI_VERSION;
+    prefix->prefix_size         = static_cast<uint16_t>(sizeof(PublicPrefix));
+    prefix->segment_size        = size;
+    prefix->descriptor_offset   = static_cast<uint32_t>(sizeof(PublicPrefix));
+    prefix->descriptor_length   = 0;
+    prefix->data_layout_version = LAYOUT_VERSION;
+    prefix->reserved            = 0;
+
+    header->magic              = MAGIC;
+    header->version            = LAYOUT_VERSION;
+    header->headerSize         = static_cast<uint32_t>(sizeof(SharedHeader));
+    header->pdoDepth           = config_.pdoQueueDepth;
+    header->pdoOutputDepth     = config_.pdoOutputQueueDepth;
+    header->sdoDepth           = config_.sdoQueueDepth;
+    header->sdoResponseDepth   = config_.sdoResponseQueueDepth;
+    header->maxSlaves          = config_.maxSlaves;
+    header->pdoLayoutVersion   = config_.pdoLayoutVersion;
+    header->sdoLayoutVersion   = config_.sdoLayoutVersion;
+    header->slaveGroupEdition  = config_.slaveGroupEdition;
+    header->maxPdoInputBytes   = config_.pdoInputBytes;
+    header->maxPdoOutputBytes  = config_.pdoOutputBytes;
+    header->maxSdoDataBytes    = config_.sdoDataBytes;
+    header->totalSize          = size;
+    header->ownerPid           = static_cast<int32_t>(::getpid());
+    header->layoutCount        = 0;
+    header->pdoWriteSeq        = 0;
+    header->pdoOutputWriteSeq  = 0;
+    header->pdoOutputTail      = 0;
+    header->sdoResponseWriteSeq = 0;
+    header->sdoHead            = 0;
+    header->sdoTail            = 0;
+
+    size_t offset = headerOffset() + sizeof(SharedHeader);
+
+    offset = alignUp(offset, alignof(PdoFrame));
+    header->pdoFramesOffset = offset;
+    offset += static_cast<size_t>(config_.pdoQueueDepth) * sizeof(PdoFrame);
+
+    offset = alignUp(offset, alignof(PdoOutputFrame));
+    header->pdoOutputOffset = offset;
+    offset += static_cast<size_t>(config_.pdoOutputQueueDepth) * sizeof(PdoOutputFrame);
+
+    offset = alignUp(offset, alignof(SdoRequest));
+    header->sdoRequestsOffset = offset;
+    offset += static_cast<size_t>(config_.sdoQueueDepth) * sizeof(SdoRequest);
+
+    offset = alignUp(offset, alignof(SdoResponse));
+    header->sdoResponsesOffset = offset;
+
+    if (!initProcessSharedMutex(&header->pdoOutputMutex))
+        return false;
+    if (!initProcessSharedMutex(&header->sdoMutex))
+        return false;
+
+    std::atomic_thread_fence(std::memory_order_release);
+    std::atomic_ref<uint32_t>(prefix->magic)
+        .store(MAGIC, std::memory_order_release);
+    return true;
+}
+
+bool GCMServerRWMem::validateOwner(const PublicPrefix *prefix,
+                                   const SharedHeader *header,
+                                   const size_t size) const
+{
+    std::string error;
+    if (!config_.validate(error))
+        return false;
+
+    const uint32_t magic =
+        std::atomic_ref<uint32_t>(const_cast<uint32_t &>(prefix->magic))
+            .load(std::memory_order_acquire);
+
+    const uint64_t descriptorEnd =
+        static_cast<uint64_t>(prefix->descriptor_offset) + prefix->descriptor_length;
+
+    return magic == MAGIC
+           && prefix->abi_version == ABI_VERSION
+           && prefix->prefix_size == sizeof(PublicPrefix)
+           && prefix->segment_size == size
+           && prefix->descriptor_offset == sizeof(PublicPrefix)
+           && prefix->data_layout_version == LAYOUT_VERSION
+           && descriptorEnd <= headerOffset()
+           && header->magic == MAGIC
+           && header->version == LAYOUT_VERSION
+           && header->headerSize == sizeof(SharedHeader)
+           && header->totalSize == size
+           && header->pdoDepth == config_.pdoQueueDepth
+           && header->pdoOutputDepth == config_.pdoOutputQueueDepth
+           && header->sdoDepth == config_.sdoQueueDepth
+           && header->sdoResponseDepth == config_.sdoResponseQueueDepth
+           && header->maxSlaves == config_.maxSlaves
+           && header->pdoLayoutVersion == config_.pdoLayoutVersion
+           && header->sdoLayoutVersion == config_.sdoLayoutVersion
+           && header->slaveGroupEdition == config_.slaveGroupEdition
+           && header->maxPdoInputBytes == config_.pdoInputBytes
+           && header->maxPdoOutputBytes == config_.pdoOutputBytes
+           && header->maxSdoDataBytes == config_.sdoDataBytes;
+}
+
+bool GCMServerRWMem::validateClient(const PublicPrefix *prefix,
+                                    const SharedHeader *header,
+                                    const size_t shmSize) const
+{
+    const uint32_t magic =
+        std::atomic_ref<uint32_t>(const_cast<uint32_t &>(prefix->magic))
+            .load(std::memory_order_acquire);
+
+    if (magic != MAGIC
+        || prefix->abi_version != ABI_VERSION
+        || prefix->prefix_size != sizeof(PublicPrefix)
+        || prefix->descriptor_offset != sizeof(PublicPrefix)
+        || prefix->data_layout_version != LAYOUT_VERSION)
+    {
+        return false;
+    }
+
+    const uint64_t total = prefix->segment_size;
+
+    if (total > static_cast<uint64_t>(shmSize)
+        || total < headerOffset() + sizeof(SharedHeader))
+    {
+        return false;
+    }
+
+    const uint64_t descriptorEnd =
+        static_cast<uint64_t>(prefix->descriptor_offset) + prefix->descriptor_length;
+
+    if (descriptorEnd > headerOffset())
+        return false;
+
+    if (header->magic != MAGIC
+        || header->version != LAYOUT_VERSION
+        || header->headerSize != sizeof(SharedHeader)
+        || header->totalSize != total)
+    {
+        return false;
+    }
+
+    Config config;
+    config.pdoQueueDepth         = header->pdoDepth;
+    config.pdoOutputQueueDepth   = header->pdoOutputDepth;
+    config.sdoQueueDepth         = header->sdoDepth;
+    config.sdoResponseQueueDepth = header->sdoResponseDepth;
+    config.maxSlaves             = header->maxSlaves;
+    config.pdoLayoutVersion      = header->pdoLayoutVersion;
+    config.sdoLayoutVersion      = header->sdoLayoutVersion;
+    config.slaveGroupEdition     = header->slaveGroupEdition;
+    config.pdoInputBytes         = header->maxPdoInputBytes;
+    config.pdoOutputBytes        = header->maxPdoOutputBytes;
+    config.sdoDataBytes          = header->maxSdoDataBytes;
+
+    std::string error;
+    if (!config.validate(error))
+        return false;
+
+    const auto within = [&](const uint64_t offset, const uint64_t depth,
+                            const uint64_t stride)
+    {
+        return offset >= headerOffset() + sizeof(SharedHeader)
+               && offset + depth * stride <= total;
+    };
+
+    return within(header->pdoFramesOffset, header->pdoDepth, sizeof(PdoFrame))
+           && within(header->pdoOutputOffset, header->pdoOutputDepth,
+                     sizeof(PdoOutputFrame))
+           && within(header->sdoRequestsOffset, header->sdoDepth,
+                     sizeof(SdoRequest))
+           && within(header->sdoResponsesOffset, header->sdoResponseDepth,
+                     sizeof(SdoResponse));
+}
+
+bool GCMServerRWMem::open(const bool createIfMissing)
 {
     if (header_ != nullptr)
         return true;
 
-    rendezvousPath_ = resolveRendezvousPath(rendezvousPath);
-
-    const size_t size = segmentSize();
     int id = -1;
     bool created = false;
+    size_t size = 0;
 
     if (createIfMissing)
     {
+        std::string configError;
+        if (!config_.validate(configError))
+            return false;
+
+        size = computeSize(config_);
+
         id = ::shmget(key_, size, IPC_CREAT | IPC_EXCL | 0666);
         if (id >= 0)
         {
@@ -336,20 +497,19 @@ bool GCMServerRWMem::open(const bool createIfMissing, const std::string &rendezv
             if (existing == reinterpret_cast<void *>(-1))
                 return false;
 
-            auto *existingHeader = static_cast<SharedHeader *>(existing);
-            const bool valid = validate(existingHeader, size);
-            const bool alive = valid && processAlive(existingHeader->ownerPid);
+            auto *existingHeader = reinterpret_cast<SharedHeader *>(
+                static_cast<char *>(existing) + headerOffset());
+            const bool alive = processAlive(existingHeader->ownerPid);
 
             ::shmdt(existing);
 
-            if (valid && alive)
+            if (alive)
             {
-                // Another server owns the segment; refuse to become a second
-                // producer/consumer on the same queues.
+                // Another server owns the segment, regardless of its config.
                 return false;
             }
 
-            // Stale or incompatible segment: remove it and create a new one.
+            // Stale segment: remove and create a fresh one.
             ::shmctl(id, IPC_RMID, nullptr);
             id = ::shmget(key_, size, IPC_CREAT | IPC_EXCL | 0666);
             if (id < 0)
@@ -363,36 +523,46 @@ bool GCMServerRWMem::open(const bool createIfMissing, const std::string &rendezv
     }
     else
     {
-        // A client attaches to the published shmid directly. The rendezvous
-        // file is only discovery; the segment itself is mapped with shmat().
-        key_t publishedKey = key_;
-        int publishedId = -1;
-
-        if (readRendezvous(rendezvousPath_, publishedKey, publishedId)
-            && publishedId >= 0)
-        {
-            void *mapped = ::shmat(publishedId, nullptr, 0);
-            if (mapped != reinterpret_cast<void *>(-1))
-            {
-                auto *mappedHeader = static_cast<SharedHeader *>(mapped);
-                if (validate(mappedHeader, size))
-                {
-                    key_    = publishedKey;
-                    shmId_  = publishedId;
-                    header_ = mappedHeader;
-                    base_   = mapped;
-                    owner_  = false;
-                    return true;
-                }
-
-                ::shmdt(mapped);
-            }
-        }
-
-        // Fallback for a fixed-key deployment without a rendezvous file.
         id = ::shmget(key_, 0, 0);
         if (id < 0)
             return false;
+
+        void *existing = ::shmat(id, nullptr, 0);
+        if (existing == reinterpret_cast<void *>(-1))
+            return false;
+
+        shmid_ds ds{};
+        if (::shmctl(id, IPC_STAT, &ds) != 0)
+        {
+            ::shmdt(existing);
+            return false;
+        }
+
+        auto *existingPrefix = static_cast<PublicPrefix *>(existing);
+        auto *existingHeader = reinterpret_cast<SharedHeader *>(
+            static_cast<char *>(existing) + headerOffset());
+
+        if (!validateClient(existingPrefix, existingHeader, ds.shm_segsz))
+        {
+            ::shmdt(existing);
+            return false;
+        }
+
+        config_.pdoQueueDepth         = existingHeader->pdoDepth;
+        config_.pdoOutputQueueDepth   = existingHeader->pdoOutputDepth;
+        config_.sdoQueueDepth         = existingHeader->sdoDepth;
+        config_.sdoResponseQueueDepth = existingHeader->sdoResponseDepth;
+        config_.maxSlaves             = existingHeader->maxSlaves;
+        config_.pdoInputBytes         = existingHeader->maxPdoInputBytes;
+        config_.pdoOutputBytes        = existingHeader->maxPdoOutputBytes;
+        config_.sdoDataBytes          = existingHeader->maxSdoDataBytes;
+
+        shmId_  = id;
+        prefix_ = existingPrefix;
+        header_ = existingHeader;
+        base_   = existing;
+        owner_  = false;
+        return true;
     }
 
     void *base = ::shmat(id, nullptr, 0);
@@ -403,35 +573,29 @@ bool GCMServerRWMem::open(const bool createIfMissing, const std::string &rendezv
         return false;
     }
 
-    auto *header = static_cast<SharedHeader *>(base);
+    auto *prefix = static_cast<PublicPrefix *>(base);
+    auto *header = reinterpret_cast<SharedHeader *>(
+        static_cast<char *>(base) + headerOffset());
 
     if (created)
     {
-        if (!initialize(header, size))
+        if (!initialize(prefix, header, size))
         {
             ::shmdt(base);
             ::shmctl(id, IPC_RMID, nullptr);
             return false;
         }
 
-        // IPC modes are subject to the creator's umask; force the documented
-        // permissions so clients with another uid can attach. Local trust is
-        // assumed: any user who can write the SDO queue can request downloads.
         shmid_ds ds{};
         if (::shmctl(id, IPC_STAT, &ds) == 0)
         {
             ds.shm_perm.mode = 0666;
             (void)::shmctl(id, IPC_SET, &ds);
         }
-
-    }
-    else if (!validate(header, size))
-    {
-        ::shmdt(base);
-        return false;
     }
 
     shmId_  = id;
+    prefix_ = prefix;
     header_ = header;
     base_   = base;
     owner_  = created;
@@ -449,18 +613,17 @@ void GCMServerRWMem::close()
         ::shmdt(base_);
         if (shmId_ >= 0)
             ::shmctl(shmId_, IPC_RMID, nullptr);
-        removeRendezvous(rendezvousPath_);
     }
     else
     {
         ::shmdt(base_);
     }
 
+    prefix_ = nullptr;
     header_ = nullptr;
     base_   = nullptr;
     shmId_  = -1;
     owner_  = false;
-    rendezvousPath_.clear();
 }
 
 bool GCMServerRWMem::publishLayout(const std::vector<SlaveLayout> &layout)
@@ -469,12 +632,12 @@ bool GCMServerRWMem::publishLayout(const std::vector<SlaveLayout> &layout)
         return false;
 
     const uint32_t count =
-        layout.size() > kMaxSlaves ? kMaxSlaves : static_cast<uint32_t>(layout.size());
+        layout.size() > header_->maxSlaves ? header_->maxSlaves : static_cast<uint32_t>(layout.size());
 
     for (uint32_t i = 0; i < count; ++i)
         header_->layout[i] = layout[i];
 
-    for (uint32_t i = count; i < kMaxSlaves; ++i)
+    for (uint32_t i = count; i < header_->maxSlaves; ++i)
         header_->layout[i] = SlaveLayout{};
 
     std::atomic_thread_fence(std::memory_order_release);
@@ -492,8 +655,8 @@ std::vector<GCMServerRWMem::SlaveLayout> GCMServerRWMem::slaveLayout() const
     const uint32_t count =
         std::atomic_ref<uint32_t>(header_->layoutCount).load(std::memory_order_acquire);
 
-    result.reserve(count < kMaxSlaves ? count : kMaxSlaves);
-    for (uint32_t i = 0; i < count && i < kMaxSlaves; ++i)
+    result.reserve(count < header_->maxSlaves ? count : header_->maxSlaves);
+    for (uint32_t i = 0; i < count && i < header_->maxSlaves; ++i)
         result.push_back(header_->layout[i]);
 
     return result;
@@ -506,18 +669,21 @@ bool GCMServerRWMem::publishPdo(const int64_t timestampUs, const uint32_t wkc,
     if (header_ == nullptr)
         return false;
 
-    if (inputLength > kMaxPdoInputBytes || outputLength > kMaxPdoOutputBytes)
+    if (inputLength > header_->maxPdoInputBytes
+        || outputLength > header_->maxPdoOutputBytes)
+    {
         return false;
+    }
 
     const uint64_t sequence =
         std::atomic_ref<uint64_t>(header_->pdoWriteSeq).load(std::memory_order_relaxed);
 
-    PdoFrame &slot = pdoFrames()[sequence % kPdoQueueDepth];
+    PdoFrame &slot = pdoFrames()[sequence % header_->pdoDepth];
 
     // Seqlock: invalidate, write, publish the sequence, then publish the slot
     // in the queue so readers can find it.
     std::atomic_ref<uint64_t>(slot.sequence)
-        .store(kInvalidSequence, std::memory_order_relaxed);
+        .store(INVALID_SEQUENCE, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
 
     slot.timestampUs   = timestampUs;
@@ -558,10 +724,10 @@ bool GCMServerRWMem::readPdoFrame(uint64_t &cursor, PdoFrame &out) const
     if (cursor >= head)
         return false;
 
-    if (head - cursor > kPdoQueueDepth)
-        cursor = head - kPdoQueueDepth;
+    if (head - cursor > header_->pdoDepth)
+        cursor = head - header_->pdoDepth;
 
-    PdoFrame &slot = pdoFrames()[cursor % kPdoQueueDepth];
+    PdoFrame &slot = pdoFrames()[cursor % header_->pdoDepth];
 
     const uint64_t before =
         std::atomic_ref<uint64_t>(slot.sequence).load(std::memory_order_acquire);
@@ -598,9 +764,101 @@ bool GCMServerRWMem::readLatestPdo(PdoFrame &out) const
     return readPdoFrame(cursor, out);
 }
 
-bool GCMServerRWMem::pushSdo(const SdoRequest &request, uint64_t *sequence)
+bool GCMServerRWMem::pushPdoOutput(const void *outputs, const uint16_t length,
+                                   const uint64_t slaveMask)
+{
+    if (header_ == nullptr || outputs == nullptr || length == 0
+        || length > header_->maxPdoOutputBytes)
+    {
+        return false;
+    }
+
+    if (!lockRobust(&header_->pdoOutputMutex))
+        return false;
+
+    const uint64_t sequence =
+        std::atomic_ref<uint64_t>(header_->pdoOutputWriteSeq)
+            .load(std::memory_order_relaxed);
+
+    PdoOutputFrame &slot = pdoOutputs()[sequence % header_->pdoOutputDepth];
+
+    std::atomic_ref<uint64_t>(slot.sequence)
+        .store(INVALID_SEQUENCE, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+
+    slot.timestampUs  = std::chrono::duration_cast<std::chrono::microseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch()).count();
+    slot.slaveMask    = slaveMask;
+    slot.outputLength = length;
+    std::memcpy(slot.outputs, outputs, length);
+
+    std::atomic_thread_fence(std::memory_order_release);
+    std::atomic_ref<uint64_t>(slot.sequence)
+        .store(sequence, std::memory_order_release);
+    std::atomic_ref<uint64_t>(header_->pdoOutputWriteSeq)
+        .store(sequence + 1, std::memory_order_release);
+
+    pthread_mutex_unlock(&header_->pdoOutputMutex);
+    return true;
+}
+
+uint64_t GCMServerRWMem::pdoOutputSeq() const
 {
     if (header_ == nullptr)
+        return 0;
+
+    return std::atomic_ref<uint64_t>(header_->pdoOutputWriteSeq)
+        .load(std::memory_order_acquire);
+}
+
+bool GCMServerRWMem::readPdoOutput(PdoOutputFrame &out) const
+{
+    if (header_ == nullptr)
+        return false;
+
+    const uint64_t head =
+        std::atomic_ref<uint64_t>(header_->pdoOutputWriteSeq)
+            .load(std::memory_order_acquire);
+
+    uint64_t tail =
+        std::atomic_ref<uint64_t>(header_->pdoOutputTail)
+            .load(std::memory_order_relaxed);
+
+    if (tail >= head)
+        return false;
+
+    if (head - tail > header_->pdoOutputDepth)
+        tail = head - header_->pdoOutputDepth;
+
+    PdoOutputFrame &slot = pdoOutputs()[tail % header_->pdoOutputDepth];
+
+    const uint64_t before =
+        std::atomic_ref<uint64_t>(slot.sequence).load(std::memory_order_acquire);
+
+    if (before != tail)
+    {
+        // Entry was overwritten by the producer; skip it.
+        std::atomic_ref<uint64_t>(header_->pdoOutputTail)
+            .store(tail + 1, std::memory_order_release);
+        return false;
+    }
+
+    std::memcpy(&out, &slot, sizeof(PdoOutputFrame));
+
+    std::atomic_thread_fence(std::memory_order_acquire);
+    const uint64_t after =
+        std::atomic_ref<uint64_t>(slot.sequence).load(std::memory_order_acquire);
+    if (before != after)
+        return false;
+
+    std::atomic_ref<uint64_t>(header_->pdoOutputTail)
+        .store(tail + 1, std::memory_order_release);
+    return true;
+}
+
+bool GCMServerRWMem::pushSdo(const SdoRequest &request, uint64_t *sequence)
+{
+    if (header_ == nullptr || request.dataLength > header_->maxSdoDataBytes)
         return false;
 
     int rc = pthread_mutex_lock(&header_->sdoMutex);
@@ -619,13 +877,13 @@ bool GCMServerRWMem::pushSdo(const SdoRequest &request, uint64_t *sequence)
     const uint64_t tail =
         std::atomic_ref<uint64_t>(header_->sdoTail).load(std::memory_order_acquire);
 
-    if (head - tail >= kSdoQueueDepth || request.dataLength > kMaxSdoDataBytes)
+    if (head - tail >= header_->sdoDepth || request.dataLength > MAX_SDO_DATA_BYTES)
     {
         pthread_mutex_unlock(&header_->sdoMutex);
         return false;
     }
 
-    SdoRequest &slot = sdoRequests()[head % kSdoQueueDepth];
+    SdoRequest &slot = sdoRequests()[head % header_->sdoDepth];
 
     slot.sequence       = head;
     std::atomic_ref<int32_t>(slot.status).store(0, std::memory_order_relaxed);
@@ -664,7 +922,7 @@ bool GCMServerRWMem::peekSdo(SdoRequest &request, uint64_t &sequence) const
     if (tail >= head)
         return false;
 
-    std::memcpy(&request, &sdoRequests()[tail % kSdoQueueDepth], sizeof(SdoRequest));
+    std::memcpy(&request, &sdoRequests()[tail % header_->sdoDepth], sizeof(SdoRequest));
     sequence = tail;
     return true;
 }
@@ -680,7 +938,7 @@ void GCMServerRWMem::completeSdo(const uint64_t sequence, const int32_t status,
     if (sequence != tail)
         return;   // not the request at the head of the consumer queue
 
-    SdoRequest &slot = sdoRequests()[sequence % kSdoQueueDepth];
+    SdoRequest &slot = sdoRequests()[sequence % header_->sdoDepth];
     std::atomic_ref<int32_t>(slot.nativeCode).store(nativeCode, std::memory_order_release);
     std::atomic_ref<int32_t>(slot.status).store(status, std::memory_order_release);
 
@@ -698,10 +956,10 @@ int32_t GCMServerRWMem::sdoStatus(const uint64_t sequence) const
     if (sequence >= head)
         return -EAGAIN;
 
-    if (head - sequence > kSdoQueueDepth)
+    if (head - sequence > header_->sdoDepth)
         return -EAGAIN;   // slot has been reused
 
-    const SdoRequest &slot = sdoRequests()[sequence % kSdoQueueDepth];
+    const SdoRequest &slot = sdoRequests()[sequence % header_->sdoDepth];
     return std::atomic_ref<int32_t>(const_cast<int32_t &>(slot.status))
         .load(std::memory_order_acquire);
 }
@@ -715,10 +973,10 @@ void GCMServerRWMem::publishSdoResponse(const SdoResponse &response)
         std::atomic_ref<uint64_t>(header_->sdoResponseWriteSeq)
             .load(std::memory_order_relaxed);
 
-    SdoResponse &slot = sdoResponses()[sequence % kSdoResponseQueueDepth];
+    SdoResponse &slot = sdoResponses()[sequence % header_->sdoResponseDepth];
 
     std::atomic_ref<uint64_t>(slot.slotSequence)
-        .store(kInvalidSequence, std::memory_order_relaxed);
+        .store(INVALID_SEQUENCE, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
 
     slot.requestSequence = response.requestSequence;
@@ -729,8 +987,8 @@ void GCMServerRWMem::publishSdoResponse(const SdoResponse &response)
     slot.index           = response.index;
     slot.subindex        = response.subindex;
     slot.read            = response.read;
-    slot.dataLength      = response.dataLength > kMaxSdoDataBytes
-                               ? kMaxSdoDataBytes
+    slot.dataLength      = response.dataLength > header_->maxSdoDataBytes
+                               ? header_->maxSdoDataBytes
                                : response.dataLength;
 
     if (slot.dataLength > 0)
@@ -764,10 +1022,10 @@ bool GCMServerRWMem::readSdoResponse(uint64_t &cursor, SdoResponse &out) const
     if (cursor >= head)
         return false;
 
-    if (head - cursor > kSdoResponseQueueDepth)
-        cursor = head - kSdoResponseQueueDepth;
+    if (head - cursor > header_->sdoResponseDepth)
+        cursor = head - header_->sdoResponseDepth;
 
-    SdoResponse &slot = sdoResponses()[cursor % kSdoResponseQueueDepth];
+    SdoResponse &slot = sdoResponses()[cursor % header_->sdoResponseDepth];
 
     const uint64_t before =
         std::atomic_ref<uint64_t>(slot.slotSequence).load(std::memory_order_acquire);

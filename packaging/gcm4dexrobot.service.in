@@ -1,5 +1,5 @@
 [Unit]
-Description=GECM4DexRobot EtherCAT master
+Description=GCM4DexRobot EtherCAT master
 After=network-online.target
 Wants=network-online.target
 
@@ -8,8 +8,8 @@ Type=simple
 # Override with: sudo systemctl edit gecm4dexrobot.service
 # Empty means "auto-select the first usable interface"; set e.g. "-i eth0"
 # to pin a specific one.
-Environment="GECM4DEXROBOT_ARGS="
-ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/gecm4dexrobot $GECM4DEXROBOT_ARGS
+Environment="GCM4DEXROBOT_ARGS="
+ExecStart=@GRCM_INSTALL_FULL_BINDIR@/gcm4dexrobot --ipc-config @GRCM_IPC_CONFIG_PATH@ $GCM4DEXROBOT_ARGS
 Restart=on-failure
 RestartSec=2
 

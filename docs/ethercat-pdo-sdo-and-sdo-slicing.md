@@ -1,8 +1,11 @@
-# EtherCAT Data Channels and Bounded SDO Slicing
+# EtherCAT Data Channels and SDO Scheduling
 
 **Date:** 2026-11-11
-**Scope:** Why an SDO transfer blocks the bus, what the 1200 µs slice timeout
-means, and what the current implementation does and does not guarantee.
+**Updated:** 2026-11-17 — SDO is now paced by the PDO thread through SOEM's
+cyclic mailbox transport; the SDO thread no longer owns the bus.
+**Scope:** Why an SDO transfer occupies the shared bus, how the cyclic mailbox
+transport slices it into PDO cycles, what the timeouts mean, and what the
+implementation guarantees.
 
 ---
 
@@ -33,182 +36,219 @@ write an answer back.
 
 ## 2. What one "mailbox exchange" actually does
 
-When `ecx_SDOread()` or `ecx_SDOwrite()` is called, SOEM performs roughly:
+When `ecx_SDOread()` or `ecx_SDOwrite()` is called, the CoE client performs
+roughly:
 
 ```
 master                                   slave
   │
-  ├── ecx_mbxsend()  ── write request ──▶ mailbox-write memory
-  │       (waits until the mailbox is empty;
-  │        timeout EC_TIMEOUTTXM = 20 000 µs)
+  ├── write request ────────────────────▶ mailbox-write memory (SM0)
   │
   │                                slave firmware picks it up, accesses the
   │                                object dictionary, prepares the answer
   │                                (software, not synchronized to the
   │                                 master's 1 ms cycle)
   │
-  ├── ecx_mbxreceive() ◀── poll status / read response ── mailbox-read memory
-  │       loops until a response appears or the timeout expires
+  ├── poll switch and read response ◀──── mailbox-read memory (SM1)
   │
   ▼
 ```
 
-So one SDO is **several EtherCAT datagrams** (mailbox status read, mailbox
-write, polling reads), not one frame. Each poll is itself a full EtherCAT frame
-round trip.
+So one SDO is **several EtherCAT datagrams** (mailbox status/write, mailbox
+read), not one frame. Each transfer is itself a full EtherCAT frame round trip.
 
 Measured on the test hardware (SEENPIN servo + DexHand021Pro chain):
 
-| operation | latency |
+| operation | latency (blocking exchange) |
 |---|---:|
-| Successful SDO read of `0x1000:00` | 769–1047 µs |
-| Aborted SDO write (`0xFFFF`) | ~1013 µs |
+| Successful SDO read of `0x1000:00` | 769–1074 µs |
+| Aborted SDO write (`0xFFFF`) | ~880–1141 µs |
 | 500 µs receive timeout | always `EC_TIMEOUT` (`-5`) |
 
-The successful exchange takes roughly one full PDO cycle even though a PDO frame
-itself takes only ~100–300 µs.
+The firmware/object-dictionary work inside the slave is what makes an exchange
+take about one PDO cycle, even though the frame itself is only ~100–300 µs.
 
 ---
 
-## 3. What "1200 µs block time" means
+## 3. SDO scheduling model (current)
 
-`ECAdapter::processSdoSlice()` passes:
+SDO remains **non-real-time and synchronous from the client's point of view**,
+but it is no longer executed on the bus by the SDO thread.
+
+### 3.1 The PDO thread owns the bus
+
+The PDO thread is the **only** thread that transmits EtherCAT datagrams in
+normal operation. After each process-data exchange it performs a bounded number
+of mailbox steps:
 
 ```cpp
-ecx_SDOread(..., cfg.sdoTimeoutUs);   // 1200 µs
+ecx_send_processdata(&bus.ctx);
+wkc = ecx_receive_processdata(&bus.ctx, EC_TIMEOUTRET);
+
+// Bounded by sdoMailboxOpsPerCycle and the guard before the next send.
+serviceSdoMailbox(nextPdoTime + cycle);
 ```
 
-SOEM forwards that value to `ecx_mbxreceive()`, the loop that waits for the
-slave's **response**. Therefore:
+`serviceSdoMailbox()` calls SOEM's `ecx_mbxhandler(&bus.ctx, 0, 1)` and:
 
-> **1200 µs is the maximum time SOEM spends waiting for the slave's mailbox
-> response in one exchange.** If the response does not arrive by then, SOEM
-> returns `EC_TIMEOUT` (`-5`).
+- moves at most `sdoMailboxOpsPerCycle` mailbox datagrams (default **1**);
+- stops early when less than `sdoMailboxGuardUs` (default **200 µs**) remains
+  before the next process-data send;
+- runs for every cycle while the cyclic transport is enabled, even when no SDO
+  request is queued, so unsolicited CoE traffic and late responses are drained
+  instead of being mistaken for the next request's response.
 
-It is called the "block time" because while SOEM is inside that call, the PDO
-thread — the only thread that drives the bus — is not sending process data. The
-slice is how long the control loop is allowed to be occupied by this one
-exchange.
+SOEM maps each slave's `SM1STAT` byte into the process image when the PDO
+mapping is created (`ecx_config_map_group()`). The byte is refreshed by the
+process-data receive, so the handler can see whether a response is waiting
+**without issuing a datagram**. A mailbox step is only sent when there is
+something to move.
 
-The setting of 1200 µs is empirical: the measured successful exchange is
-~769–1047 µs, so 1200 µs gives a small margin, while 500 µs was below the
-mailbox latency and always failed.
+### 3.2 The SDO thread only waits
 
-The 273–441 µs "overrun" logged by `GCM4DR_DEBUG_START=1` is the part of the
-~1 ms exchange that extends past the next 1 ms PDO deadline.
+`ECAdapter::sdoProc()` still processes one client request at a time, but with
+the cyclic transport enabled it:
+
+- calls `ecx_SDOread()` / `ecx_SDOwrite()` normally;
+- SOEM's cyclic mailbox path enqueues the request and waits on an in-process
+  mailbox queue instead of accessing the port;
+- takes **no** `BusMutex` — there is no bus access from this thread to protect.
+
+The enabling call is `ecx_slavembxcyclic(&bus.ctx, slave)`, executed for every
+slave with a usable mailbox after the PDO mapping is built.
+
+The effective priority order is therefore structural, not scheduler-dependent:
+
+1. process-data send/receive in `pdoSyncProc()`;
+2. bounded mailbox steps in the leftover part of the same cycle;
+3. the SDO thread, which only consumes whatever the mailbox steps delivered.
+
+### 3.3 Latency and rate
+
+An exchange needs a handful of mailbox steps (enqueue request, observe the
+response byte, read the response). With one step per 1 ms cycle, a
+single-object transfer completes in about **1–2 ms** on the test hardware,
+including the slave's firmware latency (measured 1.29 ms for a successful
+read, 1.76 ms for an aborted 1-byte write, and 1.87 ms for an aborted
+256-byte write). That comfortably
+supports the normal **100 Hz** SDO rate and still leaves PDO untouched.
+
+Higher SDO rates are possible without changing the architecture:
+
+- raise `mailbox_ops_per_cycle` (1–8) to spend more of each cycle on the
+  mailbox;
+- shorten the PDO cycle (the SDO step rate then rises with it);
+- use the asynchronous client API (`grcm_client_sdo_push/next`) so the caller
+  does not block.
+
+### 3.4 Segmentation
+
+Segmented transfers (objects larger than the mailbox payload) are now allowed.
+Each request/response segment is one or more mailbox steps, so a large object
+spreads across many PDO cycles instead of holding the bus for the whole
+transfer. The IPC payload cap remains `sdo_data_bytes` (default 256 bytes,
+compile-time maximum 256).
+
+### 3.5 Fallback: blocking exchange
+
+The old model is retained as a fallback when the cyclic transport is not
+available — for example if a slave has no mapped mailbox status, or when PDO is
+not being listened to. In that case the SDO thread takes the
+priority-inheritance `BusMutex` for one `ecx_SDOread()`/`ecx_SDOwrite()` and is
+bounded by `sdoBlockingTimeoutUs` (default **1200 µs**) plus SOEM's send wait
+(`EC_TIMEOUTTXM`, **2000 µs**). A fallback exchange can delay PDO by ~1–3.2 ms;
+it is logged as `blocking` in the SDO debug line, while the normal path logs
+`cyclic`.
+
+### 3.6 Timeouts
+
+| timeout | default | meaning |
+|---|---:|---|
+| `cyclic_timeout_us` | 20 000 µs | per-response wait in cyclic mode; must span several PDO cycles |
+| `blocking_timeout_us` | 1 200 µs | per-response wait in the fallback path |
+| `EC_TIMEOUTTXM` | 2 000 µs | SOEM mailbox send wait (CMake cache); queue service latency in cyclic mode |
+| `mailbox_guard_us` | 200 µs | PDO-thread margin before the next send |
+
+The client-side timeout (`grcm_client_sdo_transfer(..., timeout_ms)`) is chosen
+by the caller. In cyclic mode use **at least 50 ms**; 100 ms is a comfortable
+default for control-plane work. A client timeout does not stop the server's
+exchange; the response is published when it completes, and a late response is
+drained before the next request.
 
 ---
 
-## 4. Caveats: the real worst case is larger than 1200 µs
+## 4. What the implementation guarantees
 
-### 4.1 The send side has its own, much larger timeout
+**Guaranteed (cyclic transport active)**
 
-Inside SOEM's `ecx_SDOread/write` the send call is hardcoded:
+- The PDO thread is the sole bus owner; SDO never delays a process-data send
+  beyond the configured guard.
+- At most one in-flight SDO transfer; the dedicated thread processes requests
+  serially.
+- The client blocks until the response (or its own timeout).
+- Mailbox work is bounded per cycle: `sdoMailboxOpsPerCycle` datagrams (at most
+  one extra due to SOEM's handler loop) plus the guard.
+- Segmented transfers are cycle-sliced; they do not multiply a single bus hold.
+- No priority inversion on the bus, because only one thread uses it.
 
-```c
-wkc = ecx_mbxsend(context, slave, MbxOut, EC_TIMEOUTTXM);
-```
+**Still not guaranteed**
 
-and `EC_TIMEOUTTXM` is **20 000 µs (20 ms)**. If the slave's write mailbox is
-full or busy, this wait is not bounded by the 1200 µs slice timeout at all. In
-normal operation it returns quickly, which is why the measurements look good,
-but it remains a residual worst case.
-
-### 4.2 Large objects are transferred in segments
-
-The mailbox is small — typically 128 B to 1 KB of usable payload, depending on
-the slave. An SDO object larger than that is not sent in one exchange:
-
-```
-SDO read of a 2 KB object, mailbox payload 1 KB:
-
-  init request  → init response  (total size + first chunk)
-  segment 0 req → segment 0 resp
-  segment 1 req → segment 1 resp
-  ...
-```
-
-`ecx_SDOread/write` loops over those segments **inside one function call**, and
-applies the same `timeout` value to **each** `ecx_mbxreceive`. One call can
-therefore block for:
-
-```
-N × (send wait up to 20 ms + response wait 1200 µs)
-```
-
-not `1200 µs`. The slice bounds **one mailbox exchange**, not an
-arbitrary-length SDO transfer.
-
-The `0x1000` read in the test is *expedited* (4 bytes) — the best case. A
-256-byte shared-memory payload is a single normal frame on a slave with a 1 KB
-mailbox, but may already segment on a slave with a 128-byte mailbox.
+- Zero SDO latency: latency is quantized to PDO cycles and includes slave
+  firmware time.
+- A responsive slave: the configured timeouts still apply.
+- PDO timing if a mailbox datagram itself fails and SOEM spends its internal
+  `EC_TIMEOUTRET` (2 ms) retrying. This is a fault path; the PDO exchange would
+  also be failing in that state.
+- The fallback path still holds the bus for one blocking exchange.
 
 ---
 
-## 5. What the current implementation guarantees
+## 5. Configuration
 
-**Guaranteed**
+`/etc/dexrobot/gcm4dr.ini` (installed as `.example`, created from the example
+only when absent):
 
-- At most **one** SDO call per PDO cycle.
-- The **response wait** of that call is capped at 1200 µs.
-- No mutex, no separate SDO thread, no 700 ms stall, no priority inversion.
-- Observed PDO gap: ~1.28 ms — one cycle plus a 0.3–0.44 ms overrun.
-- A timed-out request is retried on later cycles (up to 3 attempts); an SDO
-  abort or an invalid request completes immediately.
-
-**Not hard-guaranteed**
-
-- The 20 ms send-side wait when a slave's mailbox is busy.
-- A segmented transfer can perform multiple exchanges in one call and take
-  several milliseconds.
-
-Relevant configuration (`ECAdapter::Config`):
-
-```cpp
-uint32_t sdoTimeoutUs    = 1200;  // max block time of one mailbox exchange
-uint32_t sdoGuardUs      = 100;   // kept free before starting a slice
-uint32_t sdoMaxAttempts  = 3;
-uint32_t sdoRetryDelayMs = 2;
+```ini
+[sdo]
+cyclic_mailbox        = 1      # 0 = legacy blocking exchange
+mailbox_ops_per_cycle = 1      # 1..8 mailbox datagrams per PDO cycle
+mailbox_guard_us      = 200    # stop this close to the next PDO send
+cyclic_timeout_us     = 20000  # per-response wait, cyclic mode
+blocking_timeout_us   = 1200   # per-response wait, fallback mode
 ```
 
----
-
-## 6. A fully hard-bounded design
-
-To guarantee that the PDO thread never spends more than a fixed budget on SDO
-per cycle, `ecx_SDOread/write` cannot be used as a black box. The replacement is
-a **resumable CoE SDO state machine**:
-
-1. Build and send the SDO request directly (`ecx_mbxsend` with a short timeout,
-   e.g. 200 µs).
-2. If the mailbox is busy, return to the PDO loop and retry next cycle.
-3. Poll for the response with `ecx_mbxreceive` using a short timeout; if no
-   response yet, return to the PDO loop and poll again next cycle.
-4. For each segment, repeat — one step per cycle.
-5. Handle the toggle bit, length, and abort codes per the CoE SDO protocol.
-
-With this design, each cycle's SDO work is a small fixed step, and a 2 KB
-transfer simply takes 2–3 cycles instead of stalling the bus. The cost is a
-substantial protocol implementation (essentially a resumable version of
-SOEM's SDO client) and higher SDO completion latency.
-
-**Practical recommendation:** keep the current bounded-slice implementation for
-expedited/small objects (the common control case, measured ~1 ms), and either:
-
-- reject SDO requests larger than the slave's mailbox payload at the
-  shared-memory boundary, or
-- implement the state machine if large segmented transfers must not overrun a
-  PDO cycle.
+`cyclic_mailbox = 1` is the default. With `mailbox_ops_per_cycle = 1` the
+mailbox consumes roughly one datagram per cycle at most; PDO slack remains
+large at 1 kHz. Raising it trades PDO slack for SDO throughput.
 
 ---
 
-## 7. Where this lives in the code
+## 6. Where this lives in the code
 
 | Item | Location |
 |---|---|
-| PDO cycle and SDO slice call | `ECAdapter::pdoSyncProc()` — `gecm/ECAdapter.cxx` |
-| Bounded SDO slice | `ECAdapter::processSdoSlice()` — `gecm/ECAdapter.cxx` |
-| SDO slice settings | `ECAdapter::Config` — `gecm/ECAdapter.hxx` |
-| Receive timeout constant | `EC_TIMEOUT` = `-5` (SOEM `ec_type.h`) |
-| Send timeout constant | `EC_TIMEOUTTXM` = 20 000 µs (SOEM `ec_options.h`) |
+| SDO worker thread | `ECAdapter::sdoProc`, `startSdoWorker`, `stopSdoWorker` |
+| Cyclic mailbox enable | `ECAdapter::start()` → `ecx_slavembxcyclic()` |
+| Mailbox pacing | `ECAdapter::serviceSdoMailbox()`, called from `pdoSyncProc()` |
+| PDO cycle | `ECAdapter::pdoSyncProc` |
+| Blocking fallback | `ECAdapter::sdoProc` (`BusMutex`, `sdoBlockingTimeoutUs`) |
+| Bus mutex | `ECAdapter::BusMutex`, `Bus::mtx` |
+| Blocking client API | `grcm_client_sdo_transfer` |
+| Cyclic timeout | `ECAdapter::Config::sdoCyclicTimeoutUs` (20 ms) |
+| Send timeout | `EC_TIMEOUTTXM` (2 ms, CMake) |
+| SOEM mailbox engine | `ecx_mbxhandler`, `ecx_slavembxcyclic`, `ec_mbx*queue` |
 | SOEM SDO client | `contrib/soem/src/ec_coe.c` |
+
+---
+
+## 7. How to verify
+
+- Debug log line per SDO: `SDO read|write seq=N cyclic|blocking native=N
+  elapsedUs=N`. In cyclic mode `elapsedUs` includes the cycle quantization.
+- PDO gap measurement from the shared-memory frame timestamps or `GRCMShmInfo`.
+  With the cyclic transport, issuing SDOs should not widen the maximum gap
+  beyond normal scheduler jitter. On the test rig, two back-to-back SDOs
+  produced `maxPdoGap=1142 µs` (previously 1882–2079 µs), while both transfers
+  still completed (`cyclic`, 1.29 ms and 1.76 ms).
+- `startDebug("cyclic mailbox slaves=N ...")` at startup confirms how many
+  slaves use the transport. If it reports 0, SDO is on the blocking fallback.

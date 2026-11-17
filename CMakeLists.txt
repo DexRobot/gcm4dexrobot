@@ -33,9 +33,36 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/proto/gcm_ipc.proto")
 endif()
 
 # ---------------------------------------------------------------------------
+# Public C ABI client library (installed for third-party applications)
+# ---------------------------------------------------------------------------
+if(UNIX)
+    add_library(grcm_ipc_client SHARED
+        server/GrcmIpcClient.cxx
+        server/GCMServerRWMem.cxx
+    )
+
+    target_include_directories(grcm_ipc_client PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/server"
+    )
+
+    target_link_libraries(grcm_ipc_client PUBLIC Threads::Threads)
+
+    set_target_properties(grcm_ipc_client PROPERTIES
+        POSITION_INDEPENDENT_CODE ON
+        VERSION 1.0.0
+        SOVERSION 1
+        OUTPUT_NAME grcm_ipc_client
+    )
+endif()
+
+# ---------------------------------------------------------------------------
 # SOEM 2.0（vendored）
 # ---------------------------------------------------------------------------
 set(SOEM_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
+# SDO is non-segmented and non-real-time; bound the mailbox send wait so the
+# shared bus cannot be held for SOEM's 20 ms default.
+set(EC_TIMEOUTTXM 2000 CACHE STRING "SOEM mailbox tx timeout (us)" FORCE)
 add_subdirectory(contrib/soem)
 
 # ---------------------------------------------------------------------------
@@ -70,6 +97,7 @@ if(GCM4DexRobot_SOURCES)
     endif()
 
     target_include_directories(GCM4DexRobot PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/include
             ${CMAKE_CURRENT_SOURCE_DIR}/common
             ${CMAKE_CURRENT_SOURCE_DIR}/utils
             ${CMAKE_CURRENT_SOURCE_DIR}/connectivity
@@ -99,16 +127,89 @@ if(GCM4DexRobot_SOURCES)
     endif()
 
     # -----------------------------------------------------------------------
-    # Deployment (systemd)
+    # Deployment: public artifacts under <prefix>/dexrobot, service in systemd
     # -----------------------------------------------------------------------
     include(GNUInstallDirs)
 
-    install(TARGETS GCM4DexRobot
-        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    set(GRCM_INSTALL_ROOT "${CMAKE_INSTALL_PREFIX}/dexrobot"
+        CACHE PATH "Install root for public GRCM IPC artifacts")
+    set(GRCM_INSTALL_FULL_BINDIR "${GRCM_INSTALL_ROOT}/bin")
+
+    set(GRCM_IPC_CONFIG_DIR "/etc/dexrobot"
+        CACHE PATH "Directory where the IPC sizing INI is installed")
+    set(GRCM_IPC_CONFIG_PATH "${GRCM_IPC_CONFIG_DIR}/gcm4dr.ini")
+
+    # Keep a always-current example, but never overwrite an operator-edited
+    # active configuration.
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/config/gcm4dr.ini"
+        DESTINATION "${GRCM_IPC_CONFIG_DIR}"
+        RENAME gcm4dr.ini.example
     )
 
+    install(CODE "
+        set(_staged_dir \"\$ENV{DESTDIR}${GRCM_IPC_CONFIG_DIR}\")
+        set(_config_file \"\${_staged_dir}/gcm4dr.ini\")
+        set(_example_file \"\${_staged_dir}/gcm4dr.ini.example\")
+        if(NOT EXISTS \"\${_config_file}\")
+            file(MAKE_DIRECTORY \"\${_staged_dir}\")
+            file(INSTALL DESTINATION \"${GRCM_IPC_CONFIG_DIR}\" TYPE FILE
+                FILES \"\${_example_file}\"
+                RENAME gcm4dr.ini)
+            message(STATUS \"Installed default ${GRCM_IPC_CONFIG_DIR}/gcm4dr.ini\")
+        else()
+            message(STATUS \"Preserving existing ${GRCM_IPC_CONFIG_DIR}/gcm4dr.ini\")
+        endif()
+    ")
+
+    # ESI descriptions live next to the active configuration. Installing the
+    # bundled files never removes operator-added ESI XMLs. The vendor ESI
+    # files are carried next to the protobuf schema under proto/.
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/config/esi/"
+        DESTINATION "${GRCM_IPC_CONFIG_DIR}/esi"
+        FILES_MATCHING PATTERN "*.xml" PATTERN "*.esi" PATTERN "README.md"
+    )
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/proto/"
+        DESTINATION "${GRCM_IPC_CONFIG_DIR}/esi"
+        FILES_MATCHING PATTERN "*.xml" PATTERN "*.esi"
+    )
+
+    # Public C ABI header, protobuf schema and client library.
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/include/grcm_ipc.h"
+        DESTINATION dexrobot/include
+    )
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/proto/gcm_ipc.proto"
+        DESTINATION dexrobot/proto
+    )
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/docs/grcm-ipc-abi.md"
+        DESTINATION dexrobot/doc
+    )
+
+    if(TARGET grcm_ipc_client)
+        install(TARGETS grcm_ipc_client
+            LIBRARY DESTINATION dexrobot/lib
+            ARCHIVE DESTINATION dexrobot/lib
+            RUNTIME DESTINATION dexrobot/bin
+        )
+    endif()
+
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/packaging/grcm_ipc_client.pc.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/grcm_ipc_client.pc"
+        @ONLY
+    )
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/grcm_ipc_client.pc"
+        DESTINATION dexrobot/lib/pkgconfig
+    )
+
+    # Server executable.
+    install(PROGRAMS "$<TARGET_FILE:GCM4DexRobot>"
+        DESTINATION dexrobot/bin
+        RENAME gcm4dexrobot
+    )
+
+    # systemd unit: active copy plus a copy under the install root.
     set(GCM4DexRobot_SYSTEMD_UNIT_DIR "/etc/systemd/system"
-        CACHE PATH "Directory where GCM4DexRobot.service is installed")
+        CACHE PATH "Directory where gcm4dexrobot.service is installed")
 
     configure_file(
         "${CMAKE_CURRENT_SOURCE_DIR}/packaging/gcm4dexrobot.service.in"
@@ -119,6 +220,9 @@ if(GCM4DexRobot_SOURCES)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/gcm4dexrobot.service"
         DESTINATION "${GCM4DexRobot_SYSTEMD_UNIT_DIR}"
     )
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/gcm4dexrobot.service"
+        DESTINATION dexrobot/systemd
+    )
 else()
     message(STATUS "No sources under gecm/ yet - target 'GCM4DexRobot' not created.")
 endif()
@@ -126,24 +230,46 @@ endif()
 # ---------------------------------------------------------------------------
 # Shared-memory reference client (development / integration tool)
 # ---------------------------------------------------------------------------
-if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/gcm_shm_client.cxx")
-    add_executable(GCMShmClient
-        tools/gcm_shm_client.cxx
+if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/grcm_shm_client.cxx")
+    add_executable(GRCMShmClient
+        tools/grcm_shm_client.cxx
+    )
+
+    target_include_directories(GRCMShmClient PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+
+    target_link_libraries(GRCMShmClient PRIVATE grcm_ipc_client Threads::Threads)
+    if(TARGET gcm_ipc_proto)
+        target_link_libraries(GRCMShmClient PRIVATE gcm_ipc_proto)
+    endif()
+    target_compile_definitions(GRCMShmClient PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+
+    set_target_properties(GRCMShmClient PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}"
+    )
+endif()
+
+if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/grcm_shm_info.cxx")
+    add_executable(GRCMShmInfo
+        tools/grcm_shm_info.cxx
         server/GCMServerRWMem.cxx
     )
 
-    target_include_directories(GCMShmClient PRIVATE
+    target_include_directories(GRCMShmInfo PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}/server
     )
 
-    target_link_libraries(GCMShmClient PRIVATE Threads::Threads)
-    if(TARGET gcm_ipc_proto)
-        target_link_libraries(GCMShmClient PRIVATE gcm_ipc_proto)
-    endif()
-    target_compile_definitions(GCMShmClient PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    target_link_libraries(GRCMShmInfo PRIVATE Threads::Threads)
+    target_compile_definitions(GRCMShmInfo PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
 
-    set_target_properties(GCMShmClient PROPERTIES
+    set_target_properties(GRCMShmInfo PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}"
+    )
+
+    install(TARGETS GRCMShmInfo
+        RUNTIME DESTINATION dexrobot/bin
     )
 endif()
 
@@ -151,6 +277,69 @@ endif()
 # test
 # ---------------------------------------------------------------------------
 enable_testing()
+
+# ---------------------------------------------------------------------------
+# IPC runtime / configuration tests
+# ---------------------------------------------------------------------------
+if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/IpcConfigTest.cxx")
+    add_executable(IpcConfigTest
+        tests/IpcConfigTest.cxx
+        utils/IniConfig.cxx
+    )
+
+    target_include_directories(IpcConfigTest PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/utils
+        ${CMAKE_CURRENT_SOURCE_DIR}/server
+    )
+
+    target_compile_definitions(IpcConfigTest PRIVATE
+        GCM_CONFIG_FILE="${CMAKE_CURRENT_SOURCE_DIR}/config/gcm4dr.ini"
+    )
+
+    set_target_properties(IpcConfigTest PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}"
+    )
+
+    add_test(NAME ipc_config_test COMMAND IpcConfigTest)
+endif()
+
+if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/EsiCatalogTest.cxx")
+    add_executable(EsiCatalogTest
+        tests/EsiCatalogTest.cxx
+        utils/EsiCatalog.cxx
+    )
+
+    target_include_directories(EsiCatalogTest PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/utils
+    )
+
+    set_target_properties(EsiCatalogTest PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}"
+    )
+
+    add_test(NAME esi_catalog_test COMMAND EsiCatalogTest)
+endif()
+
+if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/GrcmIpcTest.cxx")
+    add_executable(GrcmIpcTest
+        tests/GrcmIpcTest.cxx
+        server/GCMServerRWMem.cxx
+    )
+
+    target_include_directories(GrcmIpcTest PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/server
+    )
+
+    target_link_libraries(GrcmIpcTest PRIVATE Threads::Threads)
+    target_compile_definitions(GrcmIpcTest PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+
+    set_target_properties(GrcmIpcTest PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}"
+    )
+
+    add_test(NAME grcm_ipc_test COMMAND GrcmIpcTest)
+endif()
 
 if(TARGET GCM4DexRobot AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestMain.cxx")
     add_executable(UnitTest

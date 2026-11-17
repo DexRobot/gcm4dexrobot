@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Build, install and manage the gecm4dexrobot systemd service.
+# Build, install and manage the gcm4dexrobot systemd service.
 #
 #   ./scripts/deploy.sh install     build + install binary and unit, enable & start
 #   ./scripts/deploy.sh build       build only
@@ -24,7 +24,7 @@ BUILD_DIR="${BUILD_DIR:-${REPO_ROOT}/build}"
 BUILD_TYPE="${BUILD_TYPE:-Release}"
 INSTALL_PREFIX="${INSTALL_PREFIX:-/usr/local}"
 UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
-SERVICE_NAME="gecm4dexrobot.service"
+SERVICE_NAME="gcm4dexrobot.service"
 
 usage() {
     cat <<'EOF'
@@ -59,7 +59,7 @@ do_build() {
     cmake -S "$REPO_ROOT" -B "$BUILD_DIR" \
         -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
         -DCMAKE_INSTALL_PREFIX="$INSTALL_PREFIX" \
-        -DGECM4DEXROBOT_SYSTEMD_UNIT_DIR="$UNIT_DIR"
+        -DGCM4DEXROBOT_SYSTEMD_UNIT_DIR="$UNIT_DIR"
     cmake --build "$BUILD_DIR" --parallel
 }
 
@@ -79,8 +79,8 @@ do_uninstall() {
     rm -f "${UNIT_DIR}/${SERVICE_NAME}"
     systemctl daemon-reload
     systemctl reset-failed "$SERVICE_NAME" 2>/dev/null || true
-    rm -f "${INSTALL_PREFIX}/bin/gecm4dexrobot"
-    echo "Removed ${SERVICE_NAME} and ${INSTALL_PREFIX}/bin/gecm4dexrobot"
+    rm -f "${INSTALL_PREFIX}/dexrobot/bin/gcm4dexrobot"
+    echo "Removed ${SERVICE_NAME} and ${INSTALL_PREFIX}/dexrobot/bin/gcm4dexrobot"
 }
 
 case "${1:-}" in

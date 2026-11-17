@@ -32,7 +32,7 @@ namespace
 
 #if defined(__linux__)
 
-constexpr const char *kCapabilityRetryEnv = "GCM4DEXROBOT_CAPABILITY_RETRY";
+constexpr const char *CAPABILITY_RETRY_ENV = "GCM4DEXROBOT_CAPABILITY_RETRY";
 
 bool hasEffectiveCapability(const int capability=CAP_NET_RAW)
 {
@@ -125,7 +125,7 @@ void ensureCapabilities(int /*argc*/, char **argv)
         return;
     }
 
-    if (std::getenv(kCapabilityRetryEnv) != nullptr)
+    if (std::getenv(CAPABILITY_RETRY_ENV) != nullptr)
     {
         std::fprintf(stderr,
                      "CAP_NET_RAW is still unavailable after re-exec; "
@@ -166,7 +166,7 @@ void ensureCapabilities(int /*argc*/, char **argv)
         return;
     }
 
-    ::setenv(kCapabilityRetryEnv, "1", 1);
+    ::setenv(CAPABILITY_RETRY_ENV, "1", 1);
     ::execv(exePath, argv);
 
     std::fprintf(stderr, "failed to re-exec '%s': %s\n", exePath,
@@ -201,6 +201,8 @@ void printUsage(const char *program)
         "  -i, --interface <name>  network interface to use, e.g. eth0\n"
         "  -t, --test              check whether <interface> can run an EtherCAT\n"
         "                          master, then exit (no frames are sent)\n"
+        "  --ipc-config <file>     IPC sizing file (default\n"
+        "                          /etc/dexrobot/gcm4dr.ini)\n"
         "  -h, --help              show this help\n",
         program);
 }
@@ -270,6 +272,8 @@ int main(int argc, char **argv)
     std::string interface_name;
     bool testOnly = false;
 
+    std::string ipcConfigPath;
+
     for (int i = 1; i < argc; ++i)
     {
         const std::string arg = argv[i];
@@ -286,6 +290,15 @@ int main(int argc, char **argv)
         else if (arg == "-t" || arg == "--test")
         {
             testOnly = true;
+        }
+        else if (arg == "--ipc-config")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fprintf(stderr, "%s: missing value for %s\n", argv[0], argv[i]);
+                return 2;
+            }
+            ipcConfigPath = argv[++i];
         }
         else if (arg == "-h" || arg == "--help")
         {
@@ -374,7 +387,10 @@ int main(int argc, char **argv)
     // so a signal also interrupts the scan. close() wakes it immediately via
     // the scan promise when it is called instead.
     if (auto *ec = dynamic_cast<DexRobot::EC::ECAdapter *>(adapter.get()); ec != nullptr)
+    {
+        ec->setIpcConfigFile(ipcConfigPath);
         ec->watchStopFlag(&g_stopRequested);
+    }
 
     if (!adapter->start())
     {

@@ -1,8 +1,11 @@
 # IPC Protocol Layer: Adaptive Queue Sizing and Protobuf Evaluation
 
 **Date:** 2026-11-11
-**Status:** Control-plane example implemented (handshake + descriptor +
-`IpcConfig` validation); adaptive data-plane sizing is still a proposal.
+**Status:** Implemented public contract: fixed-key discovery, public manifest
+prefix, protobuf descriptor, C ABI client library, client output PDO ring, and
+runtime layout Option A (W0–W5: `config/gcm4dr.ini` installed to
+`/etc/dexrobot/gcm4dr.ini`). Dynamic slot strides (Option B) and W6–W7 remain
+pending. See `docs/grcm-ipc-abi.md` and `docs/runtime-layout-status.md`.
 **Scope:** Runtime-configurable shared-memory queue depths/entry sizes, and
 whether Google Protobuf is a suitable protocol layer.
 
@@ -10,17 +13,18 @@ whether Google Protobuf is a suitable protocol layer.
 
 ## 1. Goal
 
-Today the shared-memory layout in `server/GCMServerRWMem.hxx` is fixed at
-compile time:
+(Historical note: the layout is now runtime-configurable via
+`/etc/dexrobot/gcm4dr.ini`; see `docs/runtime-layout-status.md`.) The original
+compile-time defaults were:
 
 ```cpp
-kPdoQueueDepth          = 30000
-kSdoQueueDepth          = 10000
-kSdoResponseQueueDepth  = 10000
-kMaxSlaves              = 16
-kMaxPdoInputBytes       = 1024
-kMaxPdoOutputBytes      = 512
-kMaxSdoDataBytes        = 256
+PDO_QUEUE_DEPTH          = 30000
+SDO_QUEUE_DEPTH          = 10000
+SDO_RESPONSE_QUEUE_DEPTH  = 10000
+MAX_SLAVES              = 16
+MAX_PDO_INPUT_BYTES       = 1024
+MAX_PDO_OUTPUT_BYTES      = 512
+MAX_SDO_DATA_BYTES        = 256
 ```
 
 Every participant must be compiled with the same constants. We want user
@@ -187,7 +191,7 @@ is already present.
    values computed from `Config`; store them in the header; update
    `publishPdo`/`readPdoFrame` and the SDO accessors to use byte offsets.
 3. **Adapt the API.** Replace fixed-array structs with views or caller buffers
-   sized from the descriptor. Update `tools/gcm_shm_client.cxx`.
+   sized from the descriptor. Update `tools/grcm_shm_client.cxx`.
 4. **Load `IpcConfig` from a protobuf file** in the server entry point
    (`server/GCMServerMain.cxx`) and pass it to `ECAdapter`/`GCMServerRWMem`.
 5. **Add the protocol-level authorization layer** when its transport/design is
@@ -199,8 +203,8 @@ is already present.
 
 ## 7. Open decisions
 
-- Config transport: command-line file path vs. environment; the rendezvous file
-  publishes only the SysV shmid/key.
+- Config transport: command-line file path vs. environment; discovery is the
+  fixed SysV key, so no rendezvous artifact is needed.
 - Whether `IpcConfig` is binary or text protobuf.
 - Whether clients are only C++ (raw header) or multi-language (needs a
   language-neutral descriptor, which protobuf already provides).
@@ -215,82 +219,44 @@ is already present.
 - `proto/gcm_ipc.proto` — `IpcConfig` and `SegmentDescriptor`, generated and
   compiled by the `gcm_ipc_proto` CMake target.
 - `proto/ipc_config.example.txt` — example text-format `IpcConfig`.
-- `tools/gcm_shm_client.cxx` — reference client (moved from `/tmp`), built as
-  the `GCMShmClient` target.
+- `tools/grcm_shm_client.cxx` — reference client (moved from `/tmp`), built as
+  the `GRCMShmClient` target.
+- `tools/grcm_shm_info.cxx` — kernel-side discovery tool, built as the
+  `GRCMShmInfo` target.
+- `include/grcm_ipc.h` — public C ABI header.
+- `server/GrcmIpcClient.cxx` — C ABI implementation, built as
+  `libgrcm_ipc_client`.
+- `docs/grcm-ipc-abi.md` — public ABI specification.
 
 ---
 
-## 9. Implemented SysV example
+## 9. Implemented contract
 
-No control socket is used. The server publishes the SysV `shmid`/`key` through a
-rendezvous file; clients attach the segment directly with `shmat()` and read the
-descriptor from inside it.
+The authoritative public contract is `docs/grcm-ipc-abi.md`. Summary:
 
-### 9.1 Discovery (rendezvous file)
+- Discovery uses the fixed SysV key `0x6E406BC0` (FNV-1a of "DexRobotRocks",
+  masked to 31 bits). No rendezvous file and no control socket.
+- The segment begins with a 32-byte `grcm_shm_prefix` (magic, ABI version,
+  descriptor offset/length, data layout version).
+- The serialized `SegmentDescriptor` protobuf follows at offset 32; clients
+  parse it with any protobuf runtime.
+- Four rings: input PDO (single-producer/multi-reader), output PDO
+  (multi-producer/single-consumer, 1 kHz client commands), SDO requests
+  (MP/SC), SDO responses (SP/MR).
+- SDO is synchronous and non-real-time from the client's point of view:
+  `grcm_client_sdo_transfer()` blocks until the slave responds, and the server
+  processes one transfer at a time on a dedicated thread. The PDO thread owns
+  the bus and moves the mailbox with SOEM's cyclic mailbox transport in
+  bounded steps (one datagram per cycle by default), so SDO adds no unbounded
+  bus hold; a transfer may take several PDO cycles. Segmented transfers are
+  sliced across cycles. See `ethercat-pdo-sdo-and-sdo-slicing.md`.
+- Clients write control data into the output ring using `slave_mask` and the
+  per-slave offsets from the descriptor; `ECAdapter` applies them before each
+  send.
+- `libgrcm_ipc_client` + `grcm_ipc.h` hide the ring algorithms; `grcm_shm_client`
+  uses that public path and no longer calls `GCMServerRWMem::readDescriptor()`.
+- `cmake --install` installs the header, `.proto`, library, pkg-config file,
+  executable and unit under `/usr/local/dexrobot` (the active unit also goes to
+  `/etc/systemd/system`).
 
-- Default path `/tmp/gcm4dr-ipc.rendezvous`; override with
-  `GCM4DR_SHM_RENDEZVOUS` or the `open(..., rendezvousPath)` argument.
-- Written atomically by the server after `shmget()` (temporary file + rename,
-  mode `0666`), removed on clean shutdown.
-- Format:
-
-```
-GCM4DR-IPC
-version=3
-key=0x47434d52
-shmid=1015865
-```
-
-Clients read it only to obtain the `shmid`; the segment is mapped with
-`shmat(shmid, ...)` directly. If the file is absent, the client falls back to
-`shmget(key, 0, 0)` using the well-known key.
-
-### 9.2 Descriptor in shared memory
-
-- The segment header has a fixed 4 KiB descriptor region plus a length field
-  (`descriptorLength`).
-- The server serializes `dexrobot::ipc::SegmentDescriptor` (protobuf) and
-  publishes it with `GCMServerRWMem::publishDescriptor()` after creating the
-  segment.
-- Clients call `GCMServerRWMem::readDescriptor()` and parse it; no request /
-  response exchange is needed.
-
-### 9.3 Client flow
-
-```
-read rendezvous file  ->  shmat(shmid)  ->  read descriptor  ->  use queues
-```
-
-`tools/gcm_shm_client.cxx`:
-
-```bash
-./GCMShmClient --config proto/ipc_config.example.txt
-./GCMShmClient --rendezvous /tmp/my.rendezvous --config proto/ipc_config.example.txt
-```
-
-Verified output (synthetic owner process, independent of the EtherCAT hardware):
-
-```
-attached: rendezvous='/tmp/gcm4dr-test.rendezvous' key=0x47434D52 segment=52644416 bytes
-descriptor: layoutVersion=3 key=0x47434D52 segment=52644416
-config: pdoDepth=30000 sdoDepth=10000 sdoRespDepth=10000 maxSlaves=16 pdoIn=1024 pdoOut=512 sdoData=256
-layout: pdoOff=4416 pdoStride=1560 sdoOff=46804416 sdoStride=288 respOff=49684416 respStride=296
-IpcConfig 'proto/ipc_config.example.txt': matches the descriptor
-```
-
-A mismatching config reports the differing field and exits with code 3:
-
-```
-MISMATCH pdo_queue_depth expected=20000 descriptor=30000
-IpcConfig '/tmp/bad-ipc.txt': DOES NOT match
-```
-
-### 9.4 What this demonstrates and what it does not
-
-- **Demonstrates:** SysV rendezvous/discovery, direct `shmat()` access, a
-  protobuf `SegmentDescriptor` stored in shared memory, and client-side
-  validation of an `IpcConfig` against the running segment.
-- **Does not change:** the data plane. The descriptor reports the compile-time
-  layout; the server does not yet recreate the segment from a loaded
-  `IpcConfig`. That is the step 1–3 migration in section 6.
-- **No control socket:** authorization remains a future protocol-layer design.
+The earlier rendezvous-file design described in this document is superseded.

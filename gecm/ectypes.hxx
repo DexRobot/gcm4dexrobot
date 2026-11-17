@@ -26,6 +26,15 @@ struct EcSlaveInfo
     uint16_t    inBytes = 0;
     uint16_t    outBytes = 0;
     bool        op = false;
+
+    // Identity declared by the slave's ESI XML. `identityMapped` is true when
+    // the EEPROM identity did not match all three ESI numeric fields and the
+    // association was made through the device type name instead.
+    std::string deviceType;       // text of <Device><Type>...</Type>
+    uint32_t    esiVendorId = 0;  // ESI <Vendor><Id>
+    uint32_t    esiProductId = 0; // ESI <Type ProductCode>
+    uint32_t    esiRevision = 0;  // ESI <Type RevisionNo>
+    bool        identityMapped = false;
 };
 
 }

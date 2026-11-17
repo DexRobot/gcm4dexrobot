@@ -10,8 +10,12 @@
 
 #include "ECAdapter.hxx"
 #include "GCMServerRWMem.hxx"
+#include "IniConfig.hxx"
 #include "cpu_utils.hxx"
 #include "gcm_ipc.pb.h"
+
+#include <fstream>
+#include <utility>
 
 #include <cstdlib>
 
@@ -20,6 +24,8 @@ namespace DexRobot::EC
 
 namespace
 {
+
+constexpr const char *DEFAULT_IPC_CONFIG_PATH = "/etc/dexrobot/gcm4dr.ini";
 
 bool startDebugEnabled()
 {
@@ -44,6 +50,38 @@ void reportFailure(const ErrorInfo &info)
         std::fprintf(stderr, "[start]   remedy: %s\n", info.remedy.c_str());
 }
 
+// Resolves the config path (empty = default) and loads the INI file. A
+// missing default file is not an error: built-in defaults apply. A missing
+// explicitly supplied file is an error.
+bool loadConfigIni(const std::string &explicitPath, IniConfig &ini,
+                   bool &present, std::string &error)
+{
+    const std::string path = explicitPath.empty()
+                                 ? std::string(DEFAULT_IPC_CONFIG_PATH)
+                                 : explicitPath;
+    present = false;
+
+    std::ifstream probe(path);
+    if (!probe)
+    {
+        if (!explicitPath.empty())
+        {
+            error = "cannot open IPC config '" + path + "'";
+            return false;
+        }
+        return true;
+    }
+
+    present = true;
+    if (!ini.load(path, error))
+    {
+        error = "IPC config '" + path + "': " + error;
+        return false;
+    }
+
+    return true;
+}
+
 }
 
 
@@ -64,6 +102,13 @@ std::string toHexStr(const uint16_t v)
 {
     char buf[16];
     std::snprintf(buf, sizeof(buf), "0x%04X", static_cast<unsigned>(v));
+    return buf;
+}
+
+std::string toHex32(const uint32_t v)
+{
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "0x%08X", static_cast<unsigned>(v));
     return buf;
 }
 
@@ -92,6 +137,11 @@ ECAdapter::~ECAdapter()
 void ECAdapter::watchStopFlag(const volatile std::sig_atomic_t *flag) noexcept
 {
     externalStopFlag = flag;
+}
+
+void ECAdapter::setIpcConfigFile(std::string path)
+{
+    ipcConfigPath = std::move(path);
 }
 
 bool ECAdapter::stopRequestedNow() const noexcept
@@ -123,6 +173,9 @@ void ECAdapter::signalSlaveScanStop()
 
 void ECAdapter::teardownBus()
 {
+    // The SDO worker uses the shared bus; stop it before teardown.
+    stopSdoWorker();
+
     // start() and close() may both reach here around the same time.
     std::lock_guard lock(teardownMtx);
 
@@ -155,6 +208,7 @@ void ECAdapter::teardownBus()
 
     runtime.pdoHealthy.store(false, std::memory_order_relaxed);
     runtime.lastWkc.store(0, std::memory_order_relaxed);
+    sdoCyclicActive.store(false, std::memory_order_relaxed);
     bus.expectedWkc = 0;
     slaves.clear();
     untrusted_slaves.clear();
@@ -164,7 +218,112 @@ void ECAdapter::teardownBus()
 
 bool ECAdapter::initSharedMemory()
 {
-    rwMem = std::make_unique<GCMServerRWMem>(GCMServerRWMem::kDefaultKey);
+    GCMServerRWMem::Config ipcConfig;
+    std::string ipcError;
+
+    IniConfig ini;
+    bool present = false;
+    if (!loadConfigIni(ipcConfigPath, ini, present, ipcError))
+    {
+        std::fprintf(stderr, "%s\n", ipcError.c_str());
+        return false;
+    }
+
+    const std::string configPath = ipcConfigPath.empty()
+                                       ? std::string(DEFAULT_IPC_CONFIG_PATH)
+                                       : ipcConfigPath;
+
+    if (!present)
+    {
+        startDebug("IPC config '" + configPath
+                   + "' not found; using defaults");
+    }
+    else
+    {
+        const auto read = [&](const char *key, uint32_t &target)
+        {
+            return !ini.has("ipc", key)
+                   || ini.getUInt("ipc", key, target, ipcError);
+        };
+
+        const bool ok =
+            read("pdo_queue_depth", ipcConfig.pdoQueueDepth)
+            && read("pdo_output_queue_depth", ipcConfig.pdoOutputQueueDepth)
+            && read("sdo_queue_depth", ipcConfig.sdoQueueDepth)
+            && read("sdo_response_queue_depth", ipcConfig.sdoResponseQueueDepth)
+            && read("max_slaves", ipcConfig.maxSlaves)
+            && read("pdo_input_bytes", ipcConfig.pdoInputBytes)
+            && read("pdo_output_bytes", ipcConfig.pdoOutputBytes)
+            && read("sdo_data_bytes", ipcConfig.sdoDataBytes)
+            && read("pdo_layout_version", ipcConfig.pdoLayoutVersion)
+            && read("sdo_layout_version", ipcConfig.sdoLayoutVersion)
+            && read("slave_group_edition", ipcConfig.slaveGroupEdition);
+
+        if (!ok)
+        {
+            std::fprintf(stderr, "IPC config '%s': %s\n",
+                         configPath.c_str(), ipcError.c_str());
+            return false;
+        }
+
+        // [sdo] controls how the PDO thread paces the SDO mailbox.
+        const auto readSdo = [&](const char *key, uint32_t &target)
+        {
+            return !ini.has("sdo", key)
+                   || ini.getUInt("sdo", key, target, ipcError);
+        };
+
+        uint32_t cyclic     = cfg.sdoCyclicMailbox ? 1u : 0u;
+        uint32_t opsPerCycle = cfg.sdoMailboxOpsPerCycle;
+        uint32_t guardUs    = cfg.sdoMailboxGuardUs;
+        uint32_t cyclicUs   = cfg.sdoCyclicTimeoutUs;
+        uint32_t blockingUs = cfg.sdoBlockingTimeoutUs;
+
+        const bool sdoOk =
+            readSdo("cyclic_mailbox", cyclic)
+            && readSdo("mailbox_ops_per_cycle", opsPerCycle)
+            && readSdo("mailbox_guard_us", guardUs)
+            && readSdo("cyclic_timeout_us", cyclicUs)
+            && readSdo("blocking_timeout_us", blockingUs);
+
+        if (!sdoOk
+            || cyclic > 1
+            || opsPerCycle < 1 || opsPerCycle > 8
+            || guardUs > 5000
+            || cyclicUs < 1000 || cyclicUs > 1000000
+            || blockingUs < 100 || blockingUs > 100000)
+        {
+            std::fprintf(stderr,
+                         "IPC config '%s': invalid [sdo] section%s%s\n",
+                         configPath.c_str(),
+                         sdoOk ? "" : ": ", sdoOk ? "" : ipcError.c_str());
+            return false;
+        }
+
+        cfg.sdoCyclicMailbox      = cyclic != 0;
+        cfg.sdoMailboxOpsPerCycle = static_cast<uint16_t>(opsPerCycle);
+        cfg.sdoMailboxGuardUs     = guardUs;
+        cfg.sdoCyclicTimeoutUs    = cyclicUs;
+        cfg.sdoBlockingTimeoutUs  = blockingUs;
+    }
+
+    if (!ipcConfig.validate(ipcError))
+    {
+        std::fprintf(stderr, "invalid IPC config: %s\n", ipcError.c_str());
+        return false;
+    }
+
+    startDebug("IPC config: pdo=" + std::to_string(ipcConfig.pdoQueueDepth)
+               + " pdoOut=" + std::to_string(ipcConfig.pdoOutputQueueDepth)
+               + " sdo=" + std::to_string(ipcConfig.sdoQueueDepth)
+               + " sdoResp=" + std::to_string(ipcConfig.sdoResponseQueueDepth)
+               + " maxSlaves=" + std::to_string(ipcConfig.maxSlaves)
+               + " pdoIn=" + std::to_string(ipcConfig.pdoInputBytes)
+               + " pdoOutBytes=" + std::to_string(ipcConfig.pdoOutputBytes)
+               + " sdoData=" + std::to_string(ipcConfig.sdoDataBytes));
+
+    rwMem = std::make_unique<GCMServerRWMem>(GCMServerRWMem::DEFAULT_KEY,
+                                             ipcConfig);
     if (!rwMem->open(true))
     {
         rwMem.reset();
@@ -175,12 +334,15 @@ bool ECAdapter::initSharedMemory()
     layout.reserve(static_cast<size_t>(bus.ctx.slavecount));
 
     for (int s = 1; s <= bus.ctx.slavecount
-                    && layout.size() < GCMServerRWMem::kMaxSlaves; ++s)
+                    && layout.size() < GCMServerRWMem::MAX_SLAVES; ++s)
     {
         const ec_slavet & sl = bus.ctx.slavelist[s];
 
         GCMServerRWMem::SlaveLayout entry;
-        entry.slave = static_cast<uint16_t>(s);
+        entry.slave     = static_cast<uint16_t>(s);
+        entry.vendorId  = sl.eep_man;
+        entry.productId = sl.eep_id;
+        entry.revision  = sl.eep_rev;
 
         if (sl.inputs != nullptr
             && sl.inputs >= bus.ioMap
@@ -211,35 +373,138 @@ bool ECAdapter::initSharedMemory()
 
     dexrobot::ipc::SegmentDescriptor descriptor;
     descriptor.set_layout_version(description.layoutVersion);
+    descriptor.set_abi_version(description.abiVersion);
+    descriptor.set_data_layout_version(description.layoutVersion);
     descriptor.set_key(description.key);
     descriptor.set_segment_size(description.segmentSize);
 
     auto *config = descriptor.mutable_config();
     config->set_pdo_queue_depth(description.config.pdoQueueDepth);
+    config->set_pdo_output_queue_depth(description.config.pdoOutputQueueDepth);
     config->set_sdo_queue_depth(description.config.sdoQueueDepth);
     config->set_sdo_response_queue_depth(description.config.sdoResponseQueueDepth);
     config->set_max_slaves(description.config.maxSlaves);
     config->set_pdo_input_bytes(description.config.pdoInputBytes);
     config->set_pdo_output_bytes(description.config.pdoOutputBytes);
     config->set_sdo_data_bytes(description.config.sdoDataBytes);
+    config->set_pdo_layout_version(description.config.pdoLayoutVersion);
+    config->set_sdo_layout_version(description.config.sdoLayoutVersion);
+    config->set_slave_group_edition(description.config.slaveGroupEdition);
 
     descriptor.set_pdo_slot_stride(description.pdoSlotStride);
+    descriptor.set_pdo_output_slot_stride(description.pdoOutputSlotStride);
     descriptor.set_sdo_slot_stride(description.sdoSlotStride);
     descriptor.set_sdo_response_slot_stride(description.sdoResponseSlotStride);
     descriptor.set_pdo_frames_offset(description.pdoFramesOffset);
+    descriptor.set_pdo_output_offset(description.pdoOutputOffset);
     descriptor.set_sdo_requests_offset(description.sdoRequestsOffset);
     descriptor.set_sdo_responses_offset(description.sdoResponsesOffset);
+    descriptor.set_pdo_output_depth(description.config.pdoOutputQueueDepth);
+
+    for (const GCMServerRWMem::SlaveLayout & slave : layout)
+    {
+        auto * entry = descriptor.add_slaves();
+        entry->set_slave(slave.slave);
+        entry->set_input_offset(slave.inputOffset);
+        entry->set_input_length(slave.inputLength);
+        entry->set_output_offset(slave.outputOffset);
+        entry->set_output_length(slave.outputLength);
+        entry->set_vendor_id(slave.vendorId);
+        entry->set_product_id(slave.productId);
+        entry->set_revision(slave.revision);
+
+        const auto infoIt = std::find_if(
+            slaves.begin(), slaves.end(),
+            [&](const EcSlaveInfo &info) { return info.slave == slave.slave; });
+        if (infoIt != slaves.end())
+        {
+            entry->set_device_type(infoIt->deviceType);
+            entry->set_esi_vendor_id(infoIt->esiVendorId);
+            entry->set_esi_product_id(infoIt->esiProductId);
+            entry->set_esi_revision(infoIt->esiRevision);
+            entry->set_identity_mapped(infoIt->identityMapped);
+        }
+    }
 
     std::string payload;
     if (!descriptor.SerializeToString(&payload)
-        || !rwMem->publishDescriptor(payload.data(), payload.size())
-        || !rwMem->publishRendezvous())
+        || !rwMem->publishDescriptor(payload.data(), payload.size()))
     {
         closeSharedMemory();
         return false;
     }
 
     pdoPublishWarned = false;
+    return true;
+}
+
+bool ECAdapter::loadEsiCatalog(std::string &error)
+{
+    esiCatalog = EsiCatalog{};
+    esiAvailable = false;
+    esiRequired = false;
+
+    IniConfig ini;
+    bool present = false;
+    if (!loadConfigIni(ipcConfigPath, ini, present, error))
+        return false;
+
+    // No config file: identity validation stays off.
+    if (!present)
+        return true;
+
+    uint32_t required = 0;
+    if (ini.has("esi", "required")
+        && !ini.getUInt("esi", "required", required, error))
+    {
+        return false;
+    }
+
+    if (required > 1)
+    {
+        error = "[esi] required must be 0 or 1";
+        return false;
+    }
+    esiRequired = required != 0;
+
+    std::string path;
+    if (ini.has("esi", "path")
+        && !ini.getString("esi", "path", path, error))
+    {
+        return false;
+    }
+
+    if (path.empty())
+    {
+        if (esiRequired)
+        {
+            error = "[esi] required=1 but path is empty";
+            return false;
+        }
+        return true;
+    }
+
+    std::string loadError;
+    if (!esiCatalog.load(path, loadError))
+    {
+        // A missing/unreadable catalog is only fatal when the operator
+        // declared it required; otherwise the old behavior is preserved.
+        if (esiRequired)
+        {
+            error = loadError;
+            return false;
+        }
+
+        std::fprintf(stderr,
+                     "warning: ESI catalog '%s': %s; slave product codes "
+                     "will not be validated\n",
+                     path.c_str(), loadError.c_str());
+        return true;
+    }
+
+    esiAvailable = true;
+    startDebug("ESI catalog: " + std::to_string(esiCatalog.size())
+               + " device(s) from '" + path + "'");
     return true;
 }
 
@@ -252,128 +517,211 @@ void ECAdapter::closeSharedMemory()
     }
 }
 
-void ECAdapter::processSdoSlice(const std::chrono::steady_clock::time_point nextDeadline)
+void ECAdapter::applyPdoOutputs()
 {
     if (rwMem == nullptr || !rwMem->isOpen())
         return;
 
-    const auto now = std::chrono::steady_clock::now();
+    GCMServerRWMem::PdoOutputFrame frame;
 
-    // Do not start a transfer that cannot finish before the next PDO deadline.
-    const auto remainingUs =
-        std::chrono::duration_cast<std::chrono::microseconds>(nextDeadline - now).count();
-
-    // The call itself may overrun the deadline by up to sdoTimeoutUs; it is
-    // never allowed to start with less than the guard left in the cycle.
-    if (remainingUs < static_cast<int64_t>(cfg.sdoGuardUs))
+    // Bound the work per cycle so a burst of client commands cannot starve
+    // the PDO exchange.
+    for (int applied = 0; applied < 64 && rwMem->readPdoOutput(frame); ++applied)
     {
-        return;
-    }
+        if (frame.outputLength == 0)
+            continue;
 
-    if (now < sdoState.retryAt)
-        return;
-
-    GCMServerRWMem::SdoRequest request;
-    uint64_t sequence = 0;
-
-    if (!rwMem->peekSdo(request, sequence))
-    {
-        sdoState = SdoCycleState{};
-        return;
-    }
-
-    if (sequence != sdoState.sequence)
-    {
-        sdoState.sequence = sequence;
-        sdoState.attempts = 0;
-    }
-
-    GCMServerRWMem::SdoResponse response;
-    response.requestSequence = sequence;
-    response.slave           = request.slave;
-    response.index           = request.index;
-    response.subindex        = request.subindex;
-    response.read            = request.read;
-
-    int32_t status = -1;
-    int32_t native = 0;
-
-    if (request.slave < 1
-        || request.slave > bus.ctx.slavecount
-        || request.dataLength > GCMServerRWMem::kMaxSdoDataBytes)
-    {
-        native = -EINVAL;
-    }
-    else if (request.read != 0)
-    {
-        const auto t0 = std::chrono::steady_clock::now();
-        int size = static_cast<int>(GCMServerRWMem::kMaxSdoDataBytes);
-        native = ecx_SDOread(&bus.ctx, request.slave, request.index,
-                             request.subindex,
-                             request.completeAccess != 0,
-                             &size, response.data,
-                             static_cast<int>(cfg.sdoTimeoutUs));
-        startDebug("SDO read seq=" + std::to_string(sequence)
-                   + " native=" + std::to_string(native)
-                   + " elapsedUs=" + std::to_string(
-                         std::chrono::duration_cast<std::chrono::microseconds>(
-                             std::chrono::steady_clock::now() - t0).count()));
-        if (native > 0)
+        for (int s = 1; s <= bus.ctx.slavecount; ++s)
         {
-            status = 1;
-            response.dataLength = static_cast<uint16_t>(
-                std::min(size, static_cast<int>(GCMServerRWMem::kMaxSdoDataBytes)));
+            if (frame.slaveMask != 0 && s <= 64
+                && (frame.slaveMask & (uint64_t{1} << (s - 1))) == 0)
+            {
+                continue;
+            }
+
+            ec_slavet & sl = bus.ctx.slavelist[s];
+            if (sl.outputs == nullptr || sl.Obytes == 0)
+                continue;
+
+            const auto offset = static_cast<size_t>(sl.outputs - bus.ioMap);
+            if (offset + sl.Obytes > frame.outputLength)
+                continue;
+
+            std::memcpy(sl.outputs, frame.outputs + offset, sl.Obytes);
         }
     }
-    else
-    {
-        const auto t0 = std::chrono::steady_clock::now();
-        native = ecx_SDOwrite(&bus.ctx, request.slave, request.index,
-                              request.subindex,
-                              request.completeAccess != 0,
-                              request.dataLength, request.data,
-                              static_cast<int>(cfg.sdoTimeoutUs));
-        startDebug("SDO write seq=" + std::to_string(sequence)
-                   + " native=" + std::to_string(native)
-                   + " elapsedUs=" + std::to_string(
-                         std::chrono::duration_cast<std::chrono::microseconds>(
-                             std::chrono::steady_clock::now() - t0).count()));
-        status = native > 0 ? 1 : -1;
-    }
+}
 
-    if (std::chrono::steady_clock::now() > nextDeadline)
-    {
-        startDebug("SDO slice overran the PDO deadline by "
-                   + std::to_string(
-                         std::chrono::duration_cast<std::chrono::microseconds>(
-                             std::chrono::steady_clock::now() - nextDeadline).count())
-                   + " us");
-    }
+bool ECAdapter::cyclicMailboxActive() const noexcept
+{
+    return sdoCyclicActive.load(std::memory_order_relaxed);
+}
 
-    // Only a mailbox timeout is worth retrying. An SDO abort (native 0) or an
-    // invalid request is final.
-    if (status != 1 && native == EC_TIMEOUT)
+void ECAdapter::serviceSdoMailbox(
+    const std::chrono::steady_clock::time_point cycleEnd)
+{
+    // Called by the PDO thread with the bus locked, immediately after
+    // ecx_receive_processdata(), so the mailbox-status bytes in the process
+    // image are current. This is SOEM's cyclic mailbox transport: it moves
+    // the SDO request/response (and any unsolicited CoE traffic) in bounded
+    // steps instead of letting the SDO thread issue datagrams of its own.
+    if (!cyclicMailboxActive())
+        return;
+
+    const auto guard = std::chrono::microseconds(cfg.sdoMailboxGuardUs);
+
+    for (uint16_t op = 0; op < cfg.sdoMailboxOpsPerCycle; ++op)
     {
-        ++sdoState.attempts;
-        if (sdoState.attempts < cfg.sdoMaxAttempts)
+        // Every mailbox step is a normal EtherCAT datagram. Stop early when
+        // the next PDO slot is close enough that the step would push the
+        // process-data send past its deadline.
+        if (std::chrono::steady_clock::now() + guard >= cycleEnd)
+            break;
+
+        ecx_mbxhandler(&bus.ctx, 0, 1);
+    }
+}
+
+void ECAdapter::startSdoWorker()
+{
+    if (sdoRunning.exchange(true, std::memory_order_relaxed))
+        return;
+
+    if (sdoThread.joinable())
+        sdoThread.join();
+
+    sdoThread = std::thread([this] { sdoProc(); });
+}
+
+void ECAdapter::stopSdoWorker()
+{
+    sdoRunning.store(false, std::memory_order_relaxed);
+
+    if (sdoThread.joinable())
+        sdoThread.join();
+}
+
+void ECAdapter::sdoProc()
+{
+    while (sdoRunning.load(std::memory_order_relaxed))
+    {
+        bool handled = false;
+
+        if (rwMem != nullptr && rwMem->isOpen())
         {
-            sdoState.retryAt = std::chrono::steady_clock::now()
-                               + std::chrono::milliseconds(cfg.sdoRetryDelayMs);
-            return;
+            GCMServerRWMem::SdoRequest request;
+            uint64_t sequence = 0;
+
+            if (rwMem->peekSdo(request, sequence))
+            {
+                GCMServerRWMem::SdoResponse response;
+                response.requestSequence = sequence;
+                response.slave           = request.slave;
+                response.index           = request.index;
+                response.subindex        = request.subindex;
+                response.read            = request.read;
+
+                int32_t status = -1;
+                int32_t native = 0;
+
+                const ec_slavet *slave = nullptr;
+                if (request.slave >= 1 && request.slave <= bus.ctx.slavecount)
+                    slave = &bus.ctx.slavelist[request.slave];
+
+                if (slave == nullptr
+                    || request.dataLength > GCMServerRWMem::MAX_SDO_DATA_BYTES
+                    || slave->mbx_l < EC_MBX_MINSIZE)
+                {
+                    native = -EINVAL;
+                }
+                else
+                {
+                    // With the cyclic mailbox transport the PDO thread owns
+                    // the bus and feeds this call through ecx_mbxhandler();
+                    // the SDO thread only waits on the mailbox queue. It
+                    // therefore takes no bus mutex, and PDO keeps its cycle.
+                    // Segmented transfers are fine: every request/response
+                    // exchange is sliced across PDO cycles.
+                    //
+                    // Without that transport (or while PDO is not running)
+                    // fall back to one blocking exchange under the bus mutex,
+                    // bounded by the short blocking timeout.
+                    const bool cyclic =
+                        cyclicMailboxActive()
+                        && slave->mbxhandlerstate == ECT_MBXH_CYCLIC
+                        && runtime.running.load(std::memory_order_relaxed);
+
+                    const auto timeoutUs = static_cast<int>(
+                        cyclic ? cfg.sdoCyclicTimeoutUs
+                               : cfg.sdoBlockingTimeoutUs);
+
+                    const auto t0 = std::chrono::steady_clock::now();
+
+                    const auto transfer = [&]() -> int32_t
+                    {
+                        if (request.read != 0)
+                        {
+                            int size = static_cast<int>(
+                                GCMServerRWMem::MAX_SDO_DATA_BYTES);
+                            const int32_t rc = ecx_SDOread(
+                                &bus.ctx, request.slave, request.index,
+                                request.subindex, request.completeAccess != 0,
+                                &size, response.data, timeoutUs);
+                            if (rc > 0)
+                            {
+                                status = 1;
+                                response.dataLength = static_cast<uint16_t>(
+                                    std::min(size, static_cast<int>(
+                                        GCMServerRWMem::MAX_SDO_DATA_BYTES)));
+                            }
+                            return rc;
+                        }
+
+                        const int32_t rc = ecx_SDOwrite(
+                            &bus.ctx, request.slave, request.index,
+                            request.subindex, request.completeAccess != 0,
+                            request.dataLength, request.data, timeoutUs);
+                        status = rc > 0 ? 1 : -1;
+                        return rc;
+                    };
+
+                    if (cyclic)
+                    {
+                        native = transfer();
+                    }
+                    else
+                    {
+                        std::lock_guard<BusMutex> lock(bus.mtx);
+                        native = transfer();
+                    }
+
+                    startDebug(std::string("SDO ")
+                               + (request.read ? "read" : "write")
+                               + " seq=" + std::to_string(sequence)
+                               + (cyclic ? " cyclic" : " blocking")
+                               + " native=" + std::to_string(native)
+                               + " elapsedUs=" + std::to_string(
+                                     std::chrono::duration_cast<std::chrono::microseconds>(
+                                         std::chrono::steady_clock::now() - t0).count()));
+                }
+
+                response.status      = status;
+                response.nativeCode  = native;
+                response.timestampUs =
+                    std::chrono::duration_cast<std::chrono::microseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch()).count();
+
+                // Publish the completion before marking the request done so a
+                // blocking client can find the response as soon as it wakes.
+                rwMem->publishSdoResponse(response);
+                rwMem->completeSdo(sequence, status, native);
+                handled = true;
+            }
         }
+
+        if (!handled)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-
-    response.status      = status;
-    response.nativeCode  = native;
-    response.timestampUs =
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-
-    // Publish the completion before marking the request done so a producer
-    // that polls the request status can immediately find the response.
-    rwMem->publishSdoResponse(response);
-    rwMem->completeSdo(sequence, status, native);
-    sdoState = SdoCycleState{};
 }
 
 AdapterType ECAdapter::type()
@@ -430,6 +778,15 @@ bool ECAdapter::start()
         return false;
     };
 
+    std::string esiError;
+    if (!loadEsiCatalog(esiError))
+    {
+        return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Configuration,
+                    ConnectStage::Init, "invalid ESI configuration",
+                    std::move(esiError),
+                    "fix the [esi] section in the IPC config file");
+    }
+
     if (ecx_init(&bus.ctx, interface_name.c_str()) <= 0)
     {
         return fail(ErrorCode::ERR_INTERFACE_NOT_FOUND, FaultDomain::Environment, ConnectStage::Init,
@@ -453,6 +810,9 @@ bool ECAdapter::start()
     }
 
     std::printf("Waiting for EtherCAT slave devices to establish connection......\n");
+
+    // Warn at most once per vendor across scan retries.
+    std::vector<uint32_t> esiWarnedVendors;
 
     do {
         if (stopRequestedNow())
@@ -517,6 +877,114 @@ bool ECAdapter::start()
             info.inBytes   = static_cast<uint16_t>(sl.Ibytes);
             info.outBytes  = static_cast<uint16_t>(sl.Obytes);
             info.op        = false;
+
+            // DexRobot devices carry a ProductCode in their ESI description.
+            // Validate the EEPROM identity against it and record the <Type>
+            // name and RevisionNo for the shared-memory descriptor.
+            if (sl.eep_man == static_cast<uint32_t>(TRUSTED_EC_VID::DEX_ROBOT))
+            {
+                const EsiMatch match =
+                    esiAvailable
+                        ? esiCatalog.match(sl.eep_man, sl.eep_id, sl.eep_rev,
+                                           sl.name)
+                        : EsiMatch{};
+
+                if (match.device != nullptr)
+                {
+                    info.deviceType     = match.device->typeName;
+                    info.esiVendorId    = match.device->vendorId;
+                    info.esiProductId   = match.device->productCode;
+                    info.esiRevision    = match.device->revisionNo;
+                    info.identityMapped = !match.exact;
+
+                    if (match.exact)
+                    {
+                        std::printf(
+                            "EtherCAT slave %d: identity %s/%s/%s matches "
+                            "ESI type '%s'\n",
+                            s, toHex32(sl.eep_man).c_str(),
+                            toHex32(sl.eep_id).c_str(),
+                            toHex32(sl.eep_rev).c_str(),
+                            info.deviceType.c_str());
+                    }
+                    else
+                    {
+                        std::printf(
+                            "EtherCAT slave %d: EEPROM %s/%s/%s mapped to ESI "
+                            "type '%s' (%s/%s/%s) by device name '%s'\n",
+                            s, toHex32(sl.eep_man).c_str(),
+                            toHex32(sl.eep_id).c_str(),
+                            toHex32(sl.eep_rev).c_str(),
+                            info.deviceType.c_str(),
+                            toHex32(match.device->vendorId).c_str(),
+                            toHex32(match.device->productCode).c_str(),
+                            toHex32(match.device->revisionNo).c_str(),
+                            sl.name);
+
+                        if (match.device->revisionNo != sl.eep_rev)
+                        {
+                            std::fprintf(
+                                stderr,
+                                "warning: slave %d: mapped ESI RevisionNo=%s "
+                                "but EEPROM revision=%s\n",
+                                s, toHex32(match.device->revisionNo).c_str(),
+                                toHex32(sl.eep_rev).c_str());
+                        }
+                    }
+                }
+                else if (esiAvailable && esiCatalog.hasVendor(sl.eep_man))
+                {
+                    std::string expected;
+                    for (const EsiDevice &candidate : esiCatalog.devices())
+                    {
+                        if (!expected.empty())
+                            expected += ", ";
+                        expected += toHex32(candidate.vendorId) + "/"
+                                    + toHex32(candidate.productCode) + "/"
+                                    + toHex32(candidate.revisionNo);
+                        if (!candidate.typeName.empty())
+                            expected += " (" + candidate.typeName + ")";
+                    }
+
+                    return fail(
+                        ErrorCode::ERR_DEV_TYPE_MISMATCH, FaultDomain::Device,
+                        ConnectStage::Identify,
+                        "EtherCAT slave identity does not match any ESI",
+                        "slave " + std::to_string(s)
+                            + " SII name='" + std::string(sl.name) + "'"
+                            + " EEPROM=" + toHex32(sl.eep_man) + "/"
+                            + toHex32(sl.eep_id) + "/"
+                            + toHex32(sl.eep_rev)
+                            + "; ESI entries: " + expected,
+                        "load the ESI XML that matches the connected device, "
+                        "or replace the slave");
+                }
+                else if (esiRequired)
+                {
+                    return fail(
+                        ErrorCode::ERR_DEV_TYPE_MISMATCH,
+                        FaultDomain::Configuration, ConnectStage::Identify,
+                        "no ESI description for this EtherCAT vendor",
+                        "slave " + std::to_string(s)
+                            + " SII name='" + std::string(sl.name) + "'"
+                            + " EEPROM=" + toHex32(sl.eep_man) + "/"
+                            + toHex32(sl.eep_id) + "/"
+                            + toHex32(sl.eep_rev),
+                        "install the vendor ESI XML under the [esi] path");
+                }
+                else if (std::find(esiWarnedVendors.begin(),
+                                   esiWarnedVendors.end(),
+                                   sl.eep_man) == esiWarnedVendors.end())
+                {
+                    esiWarnedVendors.push_back(sl.eep_man);
+                    std::fprintf(
+                        stderr,
+                        "warning: no ESI description for VID=%s (SII name "
+                        "'%s'); identity will not be validated\n",
+                        toHex32(sl.eep_man).c_str(), sl.name);
+                }
+            }
+
             bus.ctx.slavelist[s].group = 0;
 
             slaves.push_back(std::move(info));
@@ -562,10 +1030,39 @@ bool ECAdapter::start()
         {
             return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Environment, ConnectStage::ConfigMap,
                         "failed to initialize the shared-memory IPC service",
-                        "GCMServerRWMem/GCMServerControlServer startup failed",
-                        "check System V shared memory limits (ipcs -m), stale segments "
-                        "(ipcrm -M 0x47434D52), and the control socket path");
+                        "GCMServerRWMem startup failed",
+                        "check System V shared memory limits (ipcs -m) and stale "
+                        "segments (ipcrm -M 0x6E406BC0)");
         }
+
+        // Put every slave with a usable mailbox on SOEM's cyclic mailbox
+        // transport. The PDO thread then feeds the mailbox from
+        // pdoSyncProc() in bounded steps, and the SDO thread only waits for
+        // a response instead of owning the bus. Slaves that cannot use it
+        // keep the blocking fallback in sdoProc().
+        //
+        // Runs after initSharedMemory() because that is where the [sdo]
+        // section of the INI file is loaded.
+        int cyclicSlaves = 0;
+        if (cfg.sdoCyclicMailbox)
+        {
+            for (int s = 1; s <= bus.ctx.slavecount; ++s)
+            {
+                const ec_slavet &sl = bus.ctx.slavelist[s];
+                if (sl.mbx_l >= EC_MBX_MINSIZE
+                    && ecx_slavembxcyclic(&bus.ctx,
+                                          static_cast<uint16_t>(s)) > 0)
+                {
+                    ++cyclicSlaves;
+                }
+            }
+        }
+
+        sdoCyclicActive.store(cyclicSlaves > 0, std::memory_order_relaxed);
+        startDebug("cyclic mailbox slaves=" + std::to_string(cyclicSlaves)
+                   + " opsPerCycle=" + std::to_string(cfg.sdoMailboxOpsPerCycle)
+                   + " guardUs=" + std::to_string(cfg.sdoMailboxGuardUs)
+                   + " cyclicTimeoutUs=" + std::to_string(cfg.sdoCyclicTimeoutUs));
 
         if (cfg.dcSync)
         {
@@ -575,14 +1072,14 @@ bool ECAdapter::start()
 
             for (const EcSlaveInfo & info : slaves)
             {
-                constexpr int32_t kSyncShiftNs = 200000;
+                constexpr int32_t SYNC_SHIFT_NS = 200000;
                 const ec_slavet& sl = bus.ctx.slavelist[info.slave];
                 if (!sl.hasdc)
                 {
                     continue;
                 }
 
-                ecx_dcsync0(&bus.ctx, info.slave, TRUE, cycleNs, kSyncShiftNs);
+                ecx_dcsync0(&bus.ctx, info.slave, TRUE, cycleNs, SYNC_SHIFT_NS);
 
 #ifdef _DEBUG
                 std::printf("DC slave%u hasdc=%d name=%s active=%d cycle=%d shift=%d\n",
@@ -611,10 +1108,10 @@ bool ECAdapter::start()
         // A broadcast write can be acknowledged by only part of the chain
         // (opWkc below the slave count), leaving some slaves in SAFE_OP. The
         // request therefore has to be re-asserted until they all transition.
-        constexpr int kOpMaxAttempts = 200;   // ~2 s with the 10 ms backoff
+        constexpr int OP_MAX_ATTEMPTS = 200;   // ~2 s with the 10 ms backoff
         bool allOp = false;
 
-        for (int i = 0; i < kOpMaxAttempts; ++i)
+        for (int i = 0; i < OP_MAX_ATTEMPTS; ++i)
         {
             bus.ctx.slavelist[0].state = EC_STATE_OPERATIONAL;
             const int opWkc = ecx_writestate(&bus.ctx, 0);
@@ -692,6 +1189,7 @@ bool ECAdapter::start()
     ecx_readstate(&bus.ctx);
     errors.clear();
     runtime.pdoHealthy.store(runtime.lastWkc.load() >= bus.expectedWkc, std::memory_order_relaxed);
+    startSdoWorker();
     current_state = READY;
     return true;
 }
@@ -820,37 +1318,52 @@ void ECAdapter::pdoSyncProc()
         int wkc = 0;
         int64_t timestampUs = 0;
 
-        // This thread is the only owner of the SOEM context: no PDO/SDO
-        // mutex is needed here anymore.
-        ecx_send_processdata(&bus.ctx);
-        wkc = ecx_receive_processdata(&bus.ctx, EC_TIMEOUTRET);
-
-        timestampUs = std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-
-        // DC phase trim: slow proportional correction of the average send phase,
-        // but a residual offset remains when the host clock and the DC reference clock have a frequency difference.
-        if (cfg.dcSync)
         {
-            int64_t phase = bus.ctx.DCtime % cycleNs;
-            if (phase < 0)
-                phase += cycleNs;
+            std::lock_guard<BusMutex> lock(bus.mtx);
 
-            int64_t err = phase;
-            if (err > cycleNs / 2)
-                err -= cycleNs;
-            else if (err < -cycleNs / 2)
-                err += cycleNs;
+            // Apply client output commands to the slave process image before
+            // sending. This is a multi-producer/single-consumer ring; the PDO
+            // thread is the only consumer and never blocks on the producer mutex.
+            applyPdoOutputs();
 
-            dcTrimNs = -err / 1000;
-            if (dcTrimNs > 1000)
-                dcTrimNs = 1000;
-            else if (dcTrimNs < -1000)
-                dcTrimNs = -1000;
-        }
-        else
-        {
-            dcTrimNs = 0;
+            // The mutex guards the SOEM context against the blocking SDO
+            // fallback. In the normal cyclic-mailbox path the SDO thread
+            // never touches the port, and serviceSdoMailbox() runs here.
+            ecx_send_processdata(&bus.ctx);
+            wkc = ecx_receive_processdata(&bus.ctx, EC_TIMEOUTRET);
+
+            timestampUs = std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+
+            // Move the SDO mailbox with whatever time is left in this cycle.
+            // Bounded by sdoMailboxOpsPerCycle and the guard before the next
+            // process-data send; the SDO thread never touches the bus.
+            serviceSdoMailbox(nextPdoTime + cycle);
+
+            // DC phase trim: slow proportional correction of the average send phase,
+            // but a residual offset remains when the host clock and the DC reference clock have a frequency difference.
+            if (cfg.dcSync)
+            {
+                int64_t phase = bus.ctx.DCtime % cycleNs;
+                if (phase < 0)
+                    phase += cycleNs;
+
+                int64_t err = phase;
+                if (err > cycleNs / 2)
+                    err -= cycleNs;
+                else if (err < -cycleNs / 2)
+                    err += cycleNs;
+
+                dcTrimNs = -err / 1000;
+                if (dcTrimNs > 1000)
+                    dcTrimNs = 1000;
+                else if (dcTrimNs < -1000)
+                    dcTrimNs = -1000;
+            }
+            else
+            {
+                dcTrimNs = 0;
+            }
         }
 
         // The process image is stable until the next send, which only this
@@ -874,8 +1387,8 @@ void ECAdapter::pdoSyncProc()
                              "limits are I=%u O=%u\n",
                              bus.ctx.grouplist[0].Ibytes,
                              bus.ctx.grouplist[0].Obytes,
-                             GCMServerRWMem::kMaxPdoInputBytes,
-                             GCMServerRWMem::kMaxPdoOutputBytes);
+                             GCMServerRWMem::MAX_PDO_INPUT_BYTES,
+                             GCMServerRWMem::MAX_PDO_OUTPUT_BYTES);
             }
         }
 
@@ -883,11 +1396,6 @@ void ECAdapter::pdoSyncProc()
         runtime.pdoHealthy.store(wkc >= static_cast<int>(bus.expectedWkc),std::memory_order_relaxed);
 
         nextPdoTime += cycle + std::chrono::nanoseconds(dcTrimNs);
-
-        // Run SDO only in the slack before the next deadline. The call is
-        // bounded by cfg.sdoTimeoutUs, so a slow mailbox cannot stall the
-        // control loop for more than one short slice.
-        processSdoSlice(nextPdoTime);
     }
 }
 
