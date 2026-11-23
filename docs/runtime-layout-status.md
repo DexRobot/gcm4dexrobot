@@ -30,7 +30,8 @@ standalone.
 
 Hardware verification (2026-11-16, four slaves):
 
-- default config file missing -> built-in defaults used;
+- default config file missing -> startup fails (the configuration file is
+  mandatory);
 - all four slaves reached OPERATIONAL;
 - descriptor reported the per-slave input/output layouts;
 - synchronous SDO read (`0x1000`) succeeded and the invalid write aborted as

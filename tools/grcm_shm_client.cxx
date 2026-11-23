@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -38,6 +39,9 @@ void printUsage(const char *program)
     std::printf(
         "Usage: %s [options]\n"
         "  --config <file>  IpcConfig text file to validate against the descriptor\n"
+        "  --group <name>   attach to a device-group segment (e.g. DexHand021Pro)\n"
+        "  --slave <n>      global slave index for the SDO test (default 1)\n"
+        "  --list           list active device groups and exit\n"
         "  -h, --help       show this help\n",
         program);
 }
@@ -107,8 +111,9 @@ void printDescriptor(const dexrobot::ipc::SegmentDescriptor &layout)
 {
     const dexrobot::ipc::IpcConfig &config = layout.config();
 
-    std::printf("descriptor: layoutVersion=%u abi=%u dataLayout=%u "
+    std::printf("descriptor: group='%s' layoutVersion=%u abi=%u dataLayout=%u "
                 "key=0x%08X segment=%llu\n",
+                layout.group_name().c_str(),
                 layout.layout_version(), layout.abi_version(),
                 layout.data_layout_version(), layout.key(),
                 static_cast<unsigned long long>(layout.segment_size()));
@@ -140,7 +145,7 @@ void printDescriptor(const dexrobot::ipc::SegmentDescriptor &layout)
     {
         std::printf("slave %u: input %u+%u, output %u+%u, "
                     "vid=0x%08X pid=0x%08X rev=0x%08X "
-                    "esiType='%s' esi=%s/%s/%s mapped=%u\n",
+                    "esiType='%s' esi=%s/%s/%s src='%s' mapped=%u\n",
                     slave.slave(), slave.input_offset(), slave.input_length(),
                     slave.output_offset(), slave.output_length(),
                     slave.vendor_id(), slave.product_id(), slave.revision(),
@@ -148,6 +153,7 @@ void printDescriptor(const dexrobot::ipc::SegmentDescriptor &layout)
                     hex32(slave.esi_vendor_id()).c_str(),
                     hex32(slave.esi_product_id()).c_str(),
                     hex32(slave.esi_revision()).c_str(),
+                    slave.declared_source().c_str(),
                     slave.identity_mapped() ? 1u : 0u);
     }
 }
@@ -159,6 +165,9 @@ int main(int argc, char **argv)
     using Clock = std::chrono::steady_clock;
 
     std::string configPath;
+    std::string groupName;
+    uint16_t sdoSlave = 1;
+    bool listGroups = false;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -166,6 +175,15 @@ int main(int argc, char **argv)
 
         if (arg == "--config" && i + 1 < argc)
             configPath = argv[++i];
+        else if (arg == "--group" && i + 1 < argc)
+            groupName = argv[++i];
+        else if (arg == "--slave" && i + 1 < argc)
+        {
+            sdoSlave = static_cast<uint16_t>(
+                std::strtoul(argv[++i], nullptr, 0));
+        }
+        else if (arg == "--list")
+            listGroups = true;
         else if (arg == "-h" || arg == "--help")
         {
             printUsage(argv[0]);
@@ -178,10 +196,43 @@ int main(int argc, char **argv)
         }
     }
 
-    grcm_client_t *client = nullptr;
-    if (grcm_client_open(&client) != GRCM_OK)
+    if (listGroups)
     {
-        std::printf("attach failed (fixed key)\n");
+        grcm_group_info groups[GRCM_MAX_GROUPS]{};
+        size_t count = 0;
+        const grcm_result listed =
+            grcm_client_list_groups(groups, GRCM_MAX_GROUPS, &count);
+        if (listed != GRCM_OK)
+        {
+            std::printf("cannot read the group registry (result=%d)\n",
+                        static_cast<int>(listed));
+            return 1;
+        }
+
+        std::printf("active device groups: %zu\n", count);
+        for (size_t i = 0; i < count; ++i)
+        {
+            std::printf("  '%s' key=0x%08X size=%llu layout=%u generation=%llu\n",
+                        groups[i].name,
+                        static_cast<unsigned>(groups[i].key),
+                        static_cast<unsigned long long>(groups[i].segment_size),
+                        static_cast<unsigned>(groups[i].layout_version),
+                        static_cast<unsigned long long>(groups[i].generation));
+        }
+        return 0;
+    }
+
+    grcm_client_t *client = nullptr;
+    const grcm_result opened =
+        groupName.empty()
+            ? grcm_client_open(&client)
+            : grcm_client_open_group(&client, groupName.c_str());
+
+    if (opened != GRCM_OK)
+    {
+        std::printf("attach failed (%s, result=%d)\n",
+                    groupName.empty() ? "primary group" : groupName.c_str(),
+                    static_cast<int>(opened));
         return 1;
     }
 
@@ -241,7 +292,7 @@ int main(int argc, char **argv)
     };
 
     grcm_sdo_request readRequest{};
-    readRequest.slave = 1;
+    readRequest.slave = sdoSlave;
     readRequest.index = 0x1000;
     readRequest.subindex = 0;
     readRequest.read = 1;
@@ -257,7 +308,7 @@ int main(int argc, char **argv)
     printSdo(readResponse);
 
     grcm_sdo_request writeRequest{};
-    writeRequest.slave = 1;
+    writeRequest.slave = sdoSlave;
     writeRequest.index = 0xFFFF;
     writeRequest.subindex = 0;
     writeRequest.read = 0;

@@ -20,16 +20,37 @@ generators) or `build/bin/GCM4DexRobot`.
 sudo ./build/bin/Release/GCM4DexRobot -i eth0
 ```
 
-Starts an EtherCAT master on `eth0` and scans the bus. If no slave answers, it
-keeps polling every 2 seconds (logging once a minute) until one appears; once
-slaves are detected it configures the bus and prints the detected slaves. Root
-is required because EtherCAT uses raw sockets.
+Starts a resident EtherCAT master on `eth0`. `start()` returns after launching
+a supervisor thread, which continuously scans the bus, validates device groups,
+configures the bus when a complete device appears, and tears everything down if
+the chain is lost. Devices may therefore be connected or disconnected while the
+service is running. Topology changes are handled by a live update that reuses
+the segments of unchanged device groups and only creates/removes the
+difference; a full rescan is reserved for bus health loss or a failed live
+update. Root is required because EtherCAT uses raw sockets.
+
+Each active device group (an enabled `[device-<name>]` section with matching
+slaves) gets its own shared-memory segment. A registry segment lists the active
+groups; clients enumerate it with `grcm_client_list_groups()` and attach with
+`grcm_client_open_group()`. `grcm_client_open()` keeps the legacy behaviour of
+attaching to the first/primary group.
+
+The reference tool can show and select groups:
+
+```bash
+GRCMShmClient --list
+GRCMShmClient --group DexHand021Pro --slave 3
+```
+
+Each group segment uses the configured `[ipc]` queue depths (default: ~53 MB
+per group); lower `pdo_queue_depth` / `sdo_queue_depth` for deployments with
+many groups. See `docs/supervisor-and-groups.md`.
 
 | Option | Description |
 | --- | --- |
 | `-i`, `--interface <name>` | Network interface to use, e.g. `eth0`. If omitted, the first usable interface is selected automatically |
 | `-t`, `--test` | Check whether the interface can run an EtherCAT master, then exit |
-| `--ipc-config <file>` | IPC sizing INI (default `/etc/dexrobot/gcm4dr.ini`; a missing default file uses built-in defaults) |
+| `--ipc-config <file>` | IPC sizing INI (default `/etc/dexrobot/gcm4dr.ini`; required — startup fails if the file is missing) |
 | `-h`, `--help` | Show usage |
 
 The `--test` check is local and sends no frames: it verifies that the interface
@@ -86,6 +107,8 @@ service under `/usr/local/dexrobot`:
   bin/gcm4dexrobot
   bin/GRCMShmInfo
   doc/grcm-ipc-abi.md
+  doc/device-validation.md
+  doc/supervisor-and-groups.md
   include/grcm_ipc.h
   lib/libgrcm_ipc_client.so -> libgrcm_ipc_client.so.1
   lib/pkgconfig/grcm_ipc_client.pc
@@ -94,6 +117,8 @@ service under `/usr/local/dexrobot`:
 /etc/systemd/system/gcm4dexrobot.service
 /etc/dexrobot/gcm4dr.ini
 /etc/dexrobot/gcm4dr.ini.example
+/etc/dexrobot/devices.ini
+/etc/dexrobot/devices.ini.example
 /etc/dexrobot/esi/README.md
 /etc/dexrobot/esi/DexHand021Pro.xml
 /etc/dexrobot/esi/DexHand021Pro_V1.1.xml
@@ -102,14 +127,38 @@ service under `/usr/local/dexrobot`:
 The installed service passes `--ipc-config /etc/dexrobot/gcm4dr.ini`. Edit that
 file to change IPC queue depths, logical payload limits and layout edition
 identifiers; the values are published in the segment descriptor for clients.
-The `[esi]` section points at the vendor ESI XML files (default
-`/etc/dexrobot/esi`): for DexRobot slaves (vendor ID 1) the EEPROM identity is
-matched to a `<Device><Type>` entry, exactly first and otherwise by the declared
-device type name, so ESI editions that disagree on vendor/product/revision stay
-compatible. The actual EEPROM values and the declared ESI values are published
-per slave in the descriptor.
-Reinstalling refreshes `gcm4dr.ini.example` but preserves an existing
-`gcm4dr.ini`; deleting the active file recreates it from the example.
+
+The `[global]` section selects the device-validation policy:
+
+- `strict_slave_mode`: require vendor family + ProductCode to agree with the
+  `devices.ini` declaration. Defaults to **`1`** (also when `gcm4dr.ini` is
+  missing), so an unreadable `devices.ini` or missing declaration prevents
+  startup. Set `0` explicitly to allow name-based/unvalidated identity.
+- `device_config`: expected slave inventory (default
+  `/etc/dexrobot/devices.ini`). It is the declaration source for every slave
+  (vendor/product/revision and expected count).
+
+The inventory holds one `[device-<product>]` section per device type with
+`enable`, `strict_complete` and contiguous
+`slaveN = vendor|product|revision|count|name` entries:
+
+- `strict_complete = true`: the group is published only when all its declared
+  slaves are present; while incomplete it is skipped and the supervisor waits.
+- `strict_complete = false` (default): a partial group may start
+  (`ScanResult::Incomplete`).
+- Per-product policy: a ready group starts even when another strict group is
+  still missing; the waiting group is added later by the live topology update.
+- Disabled groups are not required, but their declarations remain available
+  so those slaves are still identified.
+
+ESI XML loading is currently disabled. The bundled files under
+`/etc/dexrobot/esi` are retained for a future revision; the `[esi]` section is
+reserved and ignored. The descriptor's `declared_source` is therefore
+`manifest` for every slave today.
+
+Reinstalling refreshes the `.example` files but preserves existing
+`gcm4dr.ini` and `devices.ini`; deleting an active file recreates it from its
+example.
 
 The unit is generated from `packaging/gcm4dexrobot.service.in`, with
 `ExecStart` pointing at the configured install prefix and the interface passed

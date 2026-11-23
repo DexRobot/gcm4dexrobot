@@ -38,17 +38,24 @@ message SlaveLayout {
     uint32 product_id     = 7;
     uint32 revision       = 8;
 
-    // Identity declared by the device's ESI XML. `device_type` is the text of
-    // <Device><Type>; the esi_* fields are its vendor id, ProductCode and
-    // RevisionNo. Zero/empty when no ESI description was available.
+    // Identity declared by the applicable source. Currently that is the device
+    // inventory (declared_source = "manifest"); ESI XML support
+    // (declared_source = "esi") is retained for a future revision but not
+    // loaded. `device_type` is the inventory name or ESI <Type> text; the
+    // esi_* fields are the declared vendor id, ProductCode and RevisionNo.
+    // Zero/empty when no declaration was available.
     string device_type    = 9;
     uint32 esi_revision   = 10;
     uint32 esi_vendor_id  = 11;
     uint32 esi_product_id = 12;
 
-    // True when the EEPROM identity did not match all three ESI numeric
-    // fields and the device was associated by its SII/<Type> name instead.
+    // True when the EEPROM identity did not match the declared vendor/product
+    // and the device was associated by its SII/<Type> name instead.
     bool identity_mapped  = 13;
+
+    // Where the declared identity came from: "esi" or "manifest".
+    // Empty when no declaration was available.
+    string declared_source = 14;
 }
 
 // Immutable descriptor published by the server once the segment exists.
@@ -72,4 +79,7 @@ message SegmentDescriptor {
     uint64 pdo_output_slot_stride    = 14;
     uint32 pdo_output_depth          = 15;
     repeated SlaveLayout slaves      = 16;
+
+    // Device group this segment belongs to (e.g. "DexHand021Pro").
+    string group_name                = 17;
 }

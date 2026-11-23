@@ -161,9 +161,31 @@ if(GCM4DexRobot_SOURCES)
         endif()
     ")
 
-    # ESI descriptions live next to the active configuration. Installing the
-    # bundled files never removes operator-added ESI XMLs. The vendor ESI
-    # files are carried next to the protobuf schema under proto/.
+    # Device inventory: same preserve-on-reinstall policy as gcm4dr.ini.
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/config/devices.ini"
+        DESTINATION "${GRCM_IPC_CONFIG_DIR}"
+        RENAME devices.ini.example
+    )
+
+    install(CODE "
+        set(_staged_dir \"\$ENV{DESTDIR}${GRCM_IPC_CONFIG_DIR}\")
+        set(_config_file \"\${_staged_dir}/devices.ini\")
+        set(_example_file \"\${_staged_dir}/devices.ini.example\")
+        if(NOT EXISTS \"\${_config_file}\")
+            file(MAKE_DIRECTORY \"\${_staged_dir}\")
+            file(INSTALL DESTINATION \"${GRCM_IPC_CONFIG_DIR}\" TYPE FILE
+                FILES \"\${_example_file}\"
+                RENAME devices.ini)
+            message(STATUS \"Installed default ${GRCM_IPC_CONFIG_DIR}/devices.ini\")
+        else()
+            message(STATUS \"Preserving existing ${GRCM_IPC_CONFIG_DIR}/devices.ini\")
+        endif()
+    ")
+
+    # ESI descriptions live next to the active configuration (config/esi/).
+    # Installing the bundled files never removes operator-added ESI XMLs.
+    # A proto/*.xml source is also accepted for compatibility with older
+    # layouts.
     install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/config/esi/"
         DESTINATION "${GRCM_IPC_CONFIG_DIR}/esi"
         FILES_MATCHING PATTERN "*.xml" PATTERN "*.esi" PATTERN "README.md"
@@ -180,7 +202,10 @@ if(GCM4DexRobot_SOURCES)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/proto/gcm_ipc.proto"
         DESTINATION dexrobot/proto
     )
-    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/docs/grcm-ipc-abi.md"
+    install(FILES
+        "${CMAKE_CURRENT_SOURCE_DIR}/docs/grcm-ipc-abi.md"
+        "${CMAKE_CURRENT_SOURCE_DIR}/docs/device-validation.md"
+        "${CMAKE_CURRENT_SOURCE_DIR}/docs/supervisor-and-groups.md"
         DESTINATION dexrobot/doc
     )
 
@@ -318,6 +343,46 @@ if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/EsiCatalogTest.cxx")
     )
 
     add_test(NAME esi_catalog_test COMMAND EsiCatalogTest)
+endif()
+
+if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/DeviceManifestTest.cxx")
+    add_executable(DeviceManifestTest
+        tests/DeviceManifestTest.cxx
+        utils/DeviceManifest.cxx
+        utils/IniConfig.cxx
+    )
+
+    target_include_directories(DeviceManifestTest PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/utils
+    )
+
+    target_compile_definitions(DeviceManifestTest PRIVATE
+        GCM_DEVICE_CONFIG_FILE="${CMAKE_CURRENT_SOURCE_DIR}/config/devices.ini"
+    )
+
+    set_target_properties(DeviceManifestTest PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}"
+    )
+
+    add_test(NAME device_manifest_test COMMAND DeviceManifestTest)
+endif()
+
+if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/GrcmRegistryTest.cxx")
+    add_executable(GrcmRegistryTest
+        tests/GrcmRegistryTest.cxx
+        server/GrcmRegistry.cxx
+    )
+
+    target_include_directories(GrcmRegistryTest PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/server
+    )
+
+    set_target_properties(GrcmRegistryTest PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}"
+    )
+
+    add_test(NAME grcm_registry_test COMMAND GrcmRegistryTest)
 endif()
 
 if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/GrcmIpcTest.cxx")

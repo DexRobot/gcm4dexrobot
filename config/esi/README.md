@@ -1,29 +1,22 @@
 # EtherCAT Slave Information (ESI) files
 
-Place the vendor ESI XML files here (or point `[esi] path` in
-`/etc/dexrobot/gcm4dr.ini` at another file or directory). The bundled DexHand
-editions (`DexHand021Pro.xml`, `DexHand021Pro_V1.1.xml`) are installed here
-from `proto/`.
+These files are **retained for a future revision**. The current server does
+not load ESI XML: all slave identity, RevisionNo and expected-count
+declarations come from `devices.ini`.
 
-At startup the master reads the `[esi]` configuration and, for every slave
-whose vendor ID is `1` (`DexRobot`):
+The files are kept here so a later revision can re-enable ESI-based
+validation without repackaging them. `cmake --install` copies `*.xml` and
+`*.esi` files from this directory to `/etc/dexrobot/esi`.
 
-- looks for a `<Device><Type ProductCode="..." RevisionNo="...">Name</Type>`
-  entry whose vendor id, ProductCode and RevisionNo all match the EEPROM;
-- if no entry is exactly equal, maps the EEPROM identity to the entry whose
-  `<Type>` text equals the slave's SII device name. When several editions
-  share that name, the one agreeing on the most numeric fields wins. This
-  keeps older and newer ESI editions usable while they disagree;
-- fails startup with `DEV_TYPE_MISMATCH` if neither an exact nor a name-based
-  match is found (and the ESI describes this vendor);
-- records both identities in `SegmentDescriptor.slaves[]`: the actual
-  `vendor_id`/`product_id`/`revision`, and the declared
-  `esi_vendor_id`/`esi_product_id`/`esi_revision` plus `device_type` and
-  `identity_mapped`.
+## Future use (not active now)
 
-`required=1` makes an unreadable ESI path a startup error as well. With
-`required=0` (the default) a missing path only produces a warning and product
-codes are not validated.
+When ESI loading is re-enabled, the parser supports:
 
-`cmake --install` copies `*.xml` and `*.esi` files from this directory to
-`/etc/dexrobot/esi`.
+- a `<Device><Type ProductCode="..." RevisionNo="...">Name</Type>` entry;
+- exact vendor/product/revision matching, or SII-name mapping in non-strict
+  mode;
+- recording the declared identity and `declared_source = "esi"` in the
+  descriptor.
+
+The `[esi]` section in `/etc/dexrobot/gcm4dr.ini` (`path`, `required`) is
+reserved for that future use and is currently ignored.

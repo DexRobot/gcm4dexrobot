@@ -16,6 +16,10 @@
 
 #include "GCMServerRWMem.hxx"
 
+#include <sys/ipc.h>
+#include <sys/shm.h>
+
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -90,6 +94,58 @@ grcm_result toInternalSdo(const grcm_sdo_request *request,
     return GRCM_OK;
 }
 
+grcm_result snapshotRegistry(grcm_registry &snapshot)
+{
+    const int id = ::shmget(static_cast<key_t>(GRCM_REGISTRY_KEY), 0, 0);
+    if (id < 0)
+        return GRCM_ERR_NOT_READY;
+
+    void *base = ::shmat(id, nullptr, SHM_RDONLY);
+    if (base == reinterpret_cast<void *>(-1))
+        return GRCM_ERR_ATTACH;
+
+    auto *live = static_cast<grcm_registry *>(base);
+    grcm_result result = GRCM_ERR_PROTOCOL;
+
+    for (int attempt = 0; attempt < 16; ++attempt)
+    {
+        const uint64_t first =
+            std::atomic_ref<uint64_t>(live->header.write_seq)
+                .load(std::memory_order_acquire);
+
+        if ((first & 1u) != 0)
+        {
+            std::this_thread::yield();
+            continue;
+        }
+
+        if (live->header.magic != GRCM_REGISTRY_MAGIC
+            || live->header.version != GRCM_IPC_ABI_VERSION)
+        {
+            result = GRCM_ERR_PROTOCOL;
+            break;
+        }
+
+        std::memcpy(&snapshot, live, sizeof(snapshot));
+        std::atomic_thread_fence(std::memory_order_acquire);
+
+        const uint64_t second =
+            std::atomic_ref<uint64_t>(live->header.write_seq)
+                .load(std::memory_order_acquire);
+
+        if (first == second && (second & 1u) == 0)
+        {
+            result = GRCM_OK;
+            break;
+        }
+
+        std::this_thread::yield();
+    }
+
+    ::shmdt(base);
+    return result;
+}
+
 } // namespace
 
 extern "C" {
@@ -116,6 +172,82 @@ grcm_result grcm_client_open(grcm_client_t **client)
 
     *client = handle;
     return GRCM_OK;
+}
+
+grcm_result grcm_client_list_groups(grcm_group_info *groups,
+                                    const size_t capacity, size_t *count)
+{
+    if (count == nullptr || (groups == nullptr && capacity > 0))
+        return GRCM_ERR_INVALID;
+
+    *count = 0;
+
+    grcm_registry snapshot{};
+    const grcm_result rc = snapshotRegistry(snapshot);
+    if (rc != GRCM_OK)
+        return rc;
+
+    size_t written = 0;
+    for (uint32_t i = 0; i < GRCM_MAX_GROUPS && written < capacity; ++i)
+    {
+        if (snapshot.groups[i].state != GRCM_GROUP_ACTIVE
+            || snapshot.groups[i].name[0] == '\0')
+        {
+            continue;
+        }
+
+        groups[written++] = snapshot.groups[i];
+    }
+
+    *count = written;
+    return GRCM_OK;
+}
+
+grcm_result grcm_client_open_group(grcm_client_t **client,
+                                   const char *group_name)
+{
+    if (client == nullptr || group_name == nullptr || *group_name == '\0')
+        return GRCM_ERR_INVALID;
+
+    if (std::strlen(group_name) >= GRCM_MAX_GROUP_NAME)
+        return GRCM_ERR_INVALID;
+
+    *client = nullptr;
+
+    grcm_group_info entries[GRCM_MAX_GROUPS]{};
+    size_t count = 0;
+    const grcm_result listed =
+        grcm_client_list_groups(entries, GRCM_MAX_GROUPS, &count);
+    if (listed != GRCM_OK)
+        return listed;
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        if (entries[i].state != GRCM_GROUP_ACTIVE
+            || std::strncmp(entries[i].name, group_name,
+                            GRCM_MAX_GROUP_NAME) != 0)
+        {
+            continue;
+        }
+
+        auto *handle = new (std::nothrow) grcm_client;
+        if (handle == nullptr)
+            return GRCM_ERR_INTERNAL;
+
+        handle->shm = std::make_unique<DexRobot::GCMServerRWMem>(
+            static_cast<key_t>(entries[i].key));
+
+        if (!handle->shm->open(false))
+        {
+            delete handle;
+            return GRCM_ERR_NOT_READY;
+        }
+
+        *client = handle;
+        return GRCM_OK;
+    }
+
+    return GRCM_ERR_NOT_READY;
 }
 
 void grcm_client_close(grcm_client_t *client)

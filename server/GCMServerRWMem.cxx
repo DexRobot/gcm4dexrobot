@@ -19,7 +19,9 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <limits>
+#include <sstream>
 #include <unistd.h>
 
 namespace DexRobot
@@ -247,6 +249,73 @@ bool GCMServerRWMem::probeSegment(const int shmid) noexcept
 
     ::shmdt(base);
     return valid;
+}
+
+size_t GCMServerRWMem::reclaimStaleSegments()
+{
+    std::ifstream table("/proc/sysvipc/shm");
+    if (!table)
+        return 0;
+
+    std::string line;
+    std::getline(table, line);   // column header
+
+    size_t removed = 0;
+
+    while (std::getline(table, line))
+    {
+        std::istringstream row(line);
+
+        unsigned long key = 0;
+        int shmid = 0;
+        if (!(row >> key >> shmid) || shmid < 0)
+            continue;
+
+        shmid_ds status {};
+        if (::shmctl(shmid, IPC_STAT, &status) != 0)
+            continue;
+
+        if (status.shm_segsz < static_cast<size_t>(headerOffset()
+                                                   + sizeof(SharedHeader)))
+        {
+            continue;
+        }
+
+        void *base = ::shmat(shmid, nullptr, SHM_RDONLY);
+        if (base == reinterpret_cast<void *>(-1))
+            continue;
+
+        auto *prefix = static_cast<const PublicPrefix *>(base);
+        const uint32_t magic =
+            std::atomic_ref<uint32_t>(const_cast<uint32_t &>(prefix->magic))
+                .load(std::memory_order_acquire);
+
+        bool stale = false;
+
+        if (magic == MAGIC
+            && prefix->abi_version == ABI_VERSION
+            && prefix->prefix_size == sizeof(PublicPrefix)
+            && prefix->data_layout_version == LAYOUT_VERSION
+            && prefix->segment_size <= static_cast<uint64_t>(status.shm_segsz))
+        {
+            auto *header = reinterpret_cast<const SharedHeader *>(
+                static_cast<const char *>(base) + headerOffset());
+
+            if (header->magic == MAGIC
+                && header->version == LAYOUT_VERSION
+                && header->headerSize == sizeof(SharedHeader))
+            {
+                stale = !processAlive(header->ownerPid);
+            }
+        }
+
+        ::shmdt(base);
+
+        if (stale && ::shmctl(shmid, IPC_RMID, nullptr) == 0)
+            ++removed;
+    }
+
+    return removed;
 }
 
 bool GCMServerRWMem::publishDescriptor(const void *data, const size_t length)

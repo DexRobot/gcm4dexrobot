@@ -184,6 +184,10 @@ public:
     // Validates a System V segment by id without knowing the server state.
     [[nodiscard]] static bool probeSegment(int shmid) noexcept;
 
+    // Removes orphaned GRCM data segments whose owner process is gone.
+    // Returns the number of segments removed.
+    static size_t reclaimStaleSegments();
+
     // ---- Input PDO: server produces, clients consume --------------------
     bool publishLayout(const std::vector<SlaveLayout> &layout);
     bool publishPdo(int64_t timestampUs, uint32_t wkc,

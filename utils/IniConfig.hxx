@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace DexRobot
 {
@@ -35,8 +36,16 @@ public:
     bool getString(const std::string &section, const std::string &key,
                    std::string &value, std::string &error) const;
 
+    // Accepts true/false, yes/no, on/off and 1/0 (case-insensitive).
+    bool getBool(const std::string &section, const std::string &key,
+                 bool &value, std::string &error) const;
+
+    // Section names in file order.
+    [[nodiscard]] std::vector<std::string> sections() const;
+
 private:
     std::map<std::string, std::map<std::string, std::string>> values_;
+    std::vector<std::string> sectionOrder_;
 };
 
 } // namespace DexRobot

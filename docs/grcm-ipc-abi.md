@@ -10,35 +10,65 @@ provided C ABI library.
 
 ---
 
-## 1. Discovery: fixed System V key
+## 1. Discovery: group registry and per-group segments
 
-The server creates one System V shared-memory segment with a fixed key:
+The server creates one data segment per active **device group** (an enabled
+`[device-<name>]` section with matching slaves), plus one small registry
+segment. The fixed keys are:
 
-```
-key = 0x6E406BC0
-```
+| segment | key | derivation |
+|---|---|---|
+| primary group | `0x6E406BC0` | `FNV-1a32("DexRobotRocks") & 0x7fffffff` |
+| registry | `0x580A4C67` | `FNV-1a32("DexRobotRocksRegistry") & 0x7fffffff` |
+| other groups | derived | `FNV-1a32("GRCM:group:" + group_name)` |
 
-It is derived from the string `"DexRobotRocks"`:
+The first present enabled group keeps the legacy primary key; every other
+group has its own key. The registry is a `grcm_registry` (header plus up to
+`GRCM_MAX_GROUPS` `grcm_group_info` entries) and is updated under a seqlock
+(`write_seq`).
 
-```
-FNV-1a32("DexRobotRocks") & 0x7fffffff = 0x6E406BC0
-```
-
-Clients discover the segment with the standard System V calls:
+Enumerate and open groups with the C ABI:
 
 ```c
-int shmid = shmget((key_t)0x6E406BC0, 0, 0);   // 0 size = existing segment
-void *base = shmat(shmid, NULL, 0);            // or SHM_RDONLY for read-only use
+grcm_group_info groups[GRCM_MAX_GROUPS];
+size_t count = 0;
+grcm_client_list_groups(groups, GRCM_MAX_GROUPS, &count);
+
+grcm_client_t *client = NULL;
+grcm_client_open_group(&client, "DexHand021Pro");
+```
+
+`grcm_client_open()` attaches to the primary fixed key for legacy single-group
+clients. Each data segment starts with the public prefix (section 2) and a
+descriptor whose `group_name` identifies the group.
+
+A group may disappear between listing and opening; `grcm_client_open_group()`
+then returns `GRCM_ERR_NOT_READY`. The server stays resident across link loss
+and device reconnects: it removes the group segment and registry entry on
+disconnect and recreates them when the device returns. Stale segments left by
+a crashed server are reclaimed by the next start.
+
+Topology changes detected while the service is running are applied as a live
+update: groups whose members/identity are unchanged keep the same segment and
+registry entry; new or changed groups are created and get a bumped registry
+`generation`. Clients should watch `generation`/state for the groups they use
+and reopen with `grcm_client_open_group()` after a change.
+
+Clients discover a data segment with the standard System V calls:
+
+```c
+int shmid = shmget((key_t)key, 0, 0);          /* 0 size = existing segment */
+void *base = shmat(shmid, NULL, 0);            /* or SHM_RDONLY */
 ```
 
 There is no rendezvous file and no control socket.
 
-The segment starts with the public prefix (section 2). Validate:
+The data segment starts with the public prefix (section 2). Validate:
 
 - `prefix.magic == 0x4D435247` (bytes `G`,`R`,`C`,`M`, little-endian),
 - `prefix.abi_version == 1`,
 - `prefix.prefix_size == 32`,
-- `prefix.data_layout_version == 4`.
+- `prefix.data_layout_version == 5`.
 
 A read-only attach (`SHM_RDONLY`) is valid for clients that only read PDO
 inputs and SDO responses; clients that write PDO outputs or SDO requests need a
@@ -81,7 +111,8 @@ Important fields:
 |---|---|
 | `abi_version` | public ABI version |
 | `data_layout_version` | slot/queue layout version |
-| `key` | fixed SysV key |
+| `key` | SysV key of this group segment |
+| `group_name` | device group name (e.g. `DexHand021Pro`) |
 | `segment_size` | requested segment size |
 | `config` | queue depths and payload limits (`IpcConfig`) |
 | `pdo_frames_offset`, `pdo_slot_stride` | input PDO ring |
@@ -92,7 +123,13 @@ Important fields:
 | `config.pdo_layout_version` | semantic PDO layout edition |
 | `config.sdo_layout_version` | semantic SDO layout edition |
 | `config.slave_group_edition` | deployment/group edition identifier |
-| `slaves` | per-slave offsets, lengths, vendor/product/revision and ESI identity |
+| `slaves` | per-slave offsets, lengths, actual identity and declared identity |
+
+`slaves[]` describes only the slaves of this group. `slave` is the **global**
+SOEM slave index; `input_offset` / `output_offset` are **group-local** offsets
+into the compact input/output images; `config.pdo_input_bytes` and
+`config.pdo_output_bytes` are the group sizes. The frame `wkc` is bus-wide.
+Output `slave_mask` bits remain global (bit 0 = slave 1).
 
 Clients must reject unknown `abi_version` or `data_layout_version` values.
 
@@ -111,22 +148,30 @@ Three independent identifiers describe a deployment:
 - `slave_group_edition` — a deployment-specific group identifier (for example
   a particular robot/hand configuration).
 
-Each `slaves[]` entry also carries the EtherCAT `vendor_id`, `product_id` and
-`revision` of that slave (its actual EEPROM identity). For DexRobot slaves
-(vendor `1`) the server maps that identity to a `<Device><Type ...>` entry in
-the vendor's ESI XML:
+Each `slaves[]` entry carries the actual EEPROM identity in `vendor_id`,
+`product_id` and `revision`, and the declared identity in `esi_vendor_id`,
+`esi_product_id`, `esi_revision`, `device_type` and `declared_source`.
 
-- an exact match on vendor id, ProductCode and RevisionNo wins;
-- otherwise the slave's SII device name is mapped to the `<Type>` text; when
-  several ESI editions share the name, the one agreeing on the most numeric
-  fields is chosen.
+Declarations currently come from the device inventory
+(`declared_source = "manifest"`) for every slave. The ESI XML path
+(`declared_source = "esi"`) remains implemented and the files are installed,
+but the current server does not load them; that path is reserved for a future
+revision. Vendor ids `0x00000001` and `0x000012A9` are aliases of the same
+DexRobot family.
 
-The declared identity is published as `esi_vendor_id`, `esi_product_id`,
-`esi_revision` and `device_type`; `identity_mapped` is true when the name-based
-mapping was used. These fields are zero/empty when no ESI was available (the
-server then only warns unless `[esi] required = 1`). If an ESI is loaded and
-neither an exact nor a name-based match exists, startup fails with
-`DEV_TYPE_MISMATCH`.
+With `strict_slave_mode = 1` the server requires the vendor family and
+ProductCode to agree with a declaration. RevisionNo is recorded (and a
+difference is logged) but does not decide the match. With
+`strict_slave_mode = 0` an exact vendor/product/revision match is preferred;
+otherwise the SII device name is mapped to the declared type name and
+`identity_mapped` is true.
+
+Each enabled device group's `strict_complete` flag in `devices.ini` decides
+whether it must be complete before its segment is published. Groups with
+`strict_complete=false` may start partial (`ScanResult::Incomplete`); ready
+groups start even while another strict group is still waiting. These policies
+are server configuration, not descriptor fields. An identity that cannot be
+declared fails startup with `DEV_TYPE_MISMATCH`.
 
 Clients should validate the combination of `data_layout_version`, the
 per-protocol layout versions, the group edition and the per-slave identities
@@ -286,9 +331,18 @@ Example:
 ```c
 #include <grcm_ipc.h>
 
+/* Enumerate active device groups (optional). */
+grcm_group_info groups[GRCM_MAX_GROUPS];
+size_t group_count = 0;
+grcm_client_list_groups(groups, GRCM_MAX_GROUPS, &group_count);
+
 grcm_client_t *client = NULL;
-if (grcm_client_open(&client) != GRCM_OK)
+
+/* Preferred for multi-group deployments: */
+if (grcm_client_open_group(&client, "DexHand021Pro") != GRCM_OK)
     return 1;
+
+/* Legacy single-group form: grcm_client_open(&client); */
 
 uint8_t *descriptor = NULL;
 size_t descriptor_size = 0;

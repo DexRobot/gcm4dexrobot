@@ -11,6 +11,7 @@
 #include "GrcmIpcConfig.hxx"
 #include "IniConfig.hxx"
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 
@@ -105,6 +106,26 @@ int main()
     check(ini.getUInt("esi", "required", value, error) && value == 0,
           "read esi required");
 
+    check(ini.getUInt("global", "strict_slave_mode", value, error)
+              && value == 1,
+          "read strict_slave_mode");
+    check(!ini.has("global", "strict_complete_slave_mode"),
+          "strict_complete moved to devices.ini");
+    std::string deviceConfig;
+    check(ini.getString("global", "device_config", deviceConfig, error)
+              && deviceConfig == "/etc/dexrobot/devices.ini",
+          "read device_config");
+
+    bool strictSlave = false;
+    check(ini.getBool("global", "strict_slave_mode", strictSlave, error)
+              && strictSlave,
+          "read strict_slave_mode as bool");
+
+    const auto sections = ini.sections();
+    check(std::find(sections.begin(), sections.end(), "global") != sections.end()
+              && std::find(sections.begin(), sections.end(), "esi") != sections.end(),
+          "enumerate INI sections");
+
     check(!ini.getUInt("ipc", "does_not_exist", value, error),
           "missing key rejected");
 
@@ -123,7 +144,20 @@ int main()
     check(!missingIni.load("/tmp/grcm_ipc_config_missing.ini", error),
           "missing file rejected");
 
+    {
+        std::ofstream badBool("/tmp/grcm_ipc_config_bad_bool.ini");
+        badBool << "[global]\nstrict_slave_mode = maybe\n";
+    }
+
+    IniConfig boolIni;
+    check(boolIni.load("/tmp/grcm_ipc_config_bad_bool.ini", error),
+          "load invalid-boolean INI");
+    bool parsedBool = false;
+    check(!boolIni.getBool("global", "strict_slave_mode", parsedBool, error),
+          "invalid boolean rejected");
+
     std::remove("/tmp/grcm_ipc_config_bad.ini");
+    std::remove("/tmp/grcm_ipc_config_bad_bool.ini");
 
     if (failures == 0)
         std::printf("ipc config tests passed\n");

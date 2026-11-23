@@ -10,6 +10,8 @@
 
 #include "IniConfig.hxx"
 
+#include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
@@ -35,6 +37,7 @@ std::string trim(const std::string &value)
 bool IniConfig::load(const std::string &path, std::string &error)
 {
     values_.clear();
+    sectionOrder_.clear();
 
     std::ifstream input(path);
     if (!input)
@@ -62,6 +65,12 @@ bool IniConfig::load(const std::string &path, std::string &error)
             {
                 error = "empty section at line " + std::to_string(lineNumber);
                 return false;
+            }
+
+            if (std::find(sectionOrder_.begin(), sectionOrder_.end(), section)
+                == sectionOrder_.end())
+            {
+                sectionOrder_.push_back(section);
             }
             continue;
         }
@@ -154,6 +163,40 @@ bool IniConfig::getString(const std::string &section, const std::string &key,
 
     value = valueIt->second;
     return true;
+}
+
+bool IniConfig::getBool(const std::string &section, const std::string &key,
+                        bool &value, std::string &error) const
+{
+    std::string text;
+    if (!getString(section, key, text, error))
+        return false;
+
+    std::transform(text.begin(), text.end(), text.begin(),
+                   [](const unsigned char c)
+                   {
+                       return static_cast<char>(std::tolower(c));
+                   });
+
+    if (text == "true" || text == "yes" || text == "on" || text == "1")
+    {
+        value = true;
+        return true;
+    }
+
+    if (text == "false" || text == "no" || text == "off" || text == "0")
+    {
+        value = false;
+        return true;
+    }
+
+    error = "invalid boolean for " + key + ": '" + text + "'";
+    return false;
+}
+
+std::vector<std::string> IniConfig::sections() const
+{
+    return sectionOrder_;
 }
 
 } // namespace DexRobot

@@ -16,10 +16,16 @@
  * Third-party applications should use this header and the
  * libgrcm_ipc_client library; they do not need the server's C++ headers.
  *
- * Discovery uses a fixed System V key derived from the string
- * "DexRobotRocks" (FNV-1a 32-bit, masked to 31 bits so it stays positive).
- * The shared segment starts with grcm_shm_prefix, followed by a serialized
+ * Discovery uses fixed System V keys derived from strings with FNV-1a
+ * 32-bit, masked to 31 bits so they stay positive:
+ *
+ *   GRCM_IPC_KEY       primary device-group segment (legacy single segment)
+ *   GRCM_REGISTRY_KEY  registry listing every active device-group segment
+ *
+ * A data segment starts with grcm_shm_prefix, followed by a serialized
  * dexrobot.ipc.SegmentDescriptor protobuf (see the installed .proto).
+ * The registry segment is a grcm_registry; it maps group names to the data
+ * segment keys so clients can open a specific device group.
  */
 
 #include <stddef.h>
@@ -32,8 +38,13 @@ extern "C" {
 /* FNV-1a32("DexRobotRocks") & 0x7fffffff. */
 #define GRCM_IPC_KEY                 0x6E406BC0u
 
+/* FNV-1a32("DexRobotRocksRegistry") & 0x7fffffff. */
+#define GRCM_REGISTRY_KEY            0x580A4C67u
+
 /* Bytes 'G','R','C','M' read as a little-endian uint32. */
 #define GRCM_SHM_MAGIC               0x4D435247u
+/* Bytes 'G','R','C','G' read as a little-endian uint32. */
+#define GRCM_REGISTRY_MAGIC          0x47435247u
 #define GRCM_IPC_ABI_VERSION         1u
 /* Increment when the slot/queue layout changes. */
 #define GRCM_IPC_DATA_LAYOUT_VERSION 5u
@@ -42,6 +53,12 @@ extern "C" {
 #define GRCM_MAX_PDO_INPUT_BYTES     1024u
 #define GRCM_MAX_PDO_OUTPUT_BYTES    512u
 #define GRCM_MAX_SDO_DATA_BYTES      256u
+
+#define GRCM_MAX_GROUPS              16u
+#define GRCM_MAX_GROUP_NAME          64u
+
+#define GRCM_GROUP_FREE              0u
+#define GRCM_GROUP_ACTIVE            1u
 
 /* Public prefix at offset 0 of the segment. All fields little-endian. */
 typedef struct grcm_shm_prefix
@@ -68,6 +85,38 @@ typedef enum grcm_result
     GRCM_NO_DATA       = 7,
     GRCM_ERR_TIMEOUT   = 8
 } grcm_result;
+
+/* One active device-group segment in the registry. */
+typedef struct grcm_group_info
+{
+    char     name[GRCM_MAX_GROUP_NAME]; /* NUL-terminated group name */
+    uint32_t key;                       /* System V key of the data segment */
+    uint32_t state;                     /* GRCM_GROUP_FREE / _ACTIVE */
+    uint64_t segment_size;
+    uint32_t layout_version;
+    uint32_t reserved;
+    uint64_t generation;                /* bumped on every (re)activation */
+} grcm_group_info;
+
+/* Registry header. `write_seq` is a seqlock: readers retry when it changes
+ * or is odd. */
+typedef struct grcm_registry_header
+{
+    uint32_t magic;                     /* GRCM_REGISTRY_MAGIC */
+    uint32_t version;                   /* GRCM_IPC_ABI_VERSION */
+    uint32_t capacity;                  /* GRCM_MAX_GROUPS */
+    uint32_t count;                     /* active entries */
+    uint64_t segment_size;
+    int32_t  owner_pid;
+    uint32_t reserved;
+    uint64_t write_seq;
+} grcm_registry_header;
+
+typedef struct grcm_registry
+{
+    grcm_registry_header header;
+    grcm_group_info      groups[GRCM_MAX_GROUPS];
+} grcm_registry;
 
 /* Input PDO frame (slaves -> client). */
 typedef struct grcm_pdo_frame
@@ -124,8 +173,23 @@ typedef struct grcm_sdo_response
 
 typedef struct grcm_client grcm_client_t;
 
-/* Attach to the running server's segment using the fixed key. */
+/* Attach to the primary device-group segment using GRCM_IPC_KEY. */
 grcm_result grcm_client_open(grcm_client_t **client);
+
+/*
+ * Enumerate active device groups from the registry. `count` receives the
+ * number of entries written (at most `capacity`). The list is a snapshot;
+ * a group may disappear afterwards, so open() can still return
+ * GRCM_ERR_NOT_READY.
+ */
+grcm_result grcm_client_list_groups(grcm_group_info *groups, size_t capacity,
+                                    size_t *count);
+
+/* Attach to the active segment for `group_name` (for example
+ * "DexHand021Pro") using the registry. */
+grcm_result grcm_client_open_group(grcm_client_t **client,
+                                   const char *group_name);
+
 void        grcm_client_close(grcm_client_t *client);
 
 /*

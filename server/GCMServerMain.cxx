@@ -202,7 +202,7 @@ void printUsage(const char *program)
         "  -t, --test              check whether <interface> can run an EtherCAT\n"
         "                          master, then exit (no frames are sent)\n"
         "  --ipc-config <file>     IPC sizing file (default\n"
-        "                          /etc/dexrobot/gcm4dr.ini)\n"
+        "                          /etc/dexrobot/gcm4dr.ini; required)\n"
         "  -h, --help              show this help\n",
         program);
 }
@@ -380,8 +380,6 @@ int main(int argc, char **argv)
 
     std::signal(SIGINT, onStopSignal);
     std::signal(SIGTERM, onStopSignal);
-    // SIGKILL cannot be caught or deferred: the kernel terminates the process
-    // without running a handler, so there is no cleanup path for it.
 
     // start() blocks while it waits for slaves; let it poll the signal flag
     // so a signal also interrupts the scan. close() wakes it immediately via

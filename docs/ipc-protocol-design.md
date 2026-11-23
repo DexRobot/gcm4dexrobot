@@ -234,9 +234,16 @@ is already present.
 
 The authoritative public contract is `docs/grcm-ipc-abi.md`. Summary:
 
-- Discovery uses the fixed SysV key `0x6E406BC0` (FNV-1a of "DexRobotRocks",
-  masked to 31 bits). No rendezvous file and no control socket.
-- The segment begins with a 32-byte `grcm_shm_prefix` (magic, ABI version,
+- `start()` launches a supervisor thread and returns immediately. The
+  supervisor scans/validates/initializes the bus and tears it down on link loss
+  or unhealthy slaves, so the service stays resident and devices may connect
+  or disconnect at any time.
+- Each active device group has its own data segment; the first present enabled
+  group uses the legacy fixed key `0x6E406BC0` (FNV-1a of "DexRobotRocks"),
+  other groups use name-derived keys. A registry at `0x580A4C67` lists the
+  active groups for `grcm_client_list_groups()` /
+  `grcm_client_open_group()`. No rendezvous file and no control socket.
+- A data segment begins with a 32-byte `grcm_shm_prefix` (magic, ABI version,
   descriptor offset/length, data layout version).
 - The serialized `SegmentDescriptor` protobuf follows at offset 32; clients
   parse it with any protobuf runtime.
@@ -250,6 +257,16 @@ The authoritative public contract is `docs/grcm-ipc-abi.md`. Summary:
   bounded steps (one datagram per cycle by default), so SDO adds no unbounded
   bus hold; a transfer may take several PDO cycles. Segmented transfers are
   sliced across cycles. See `ethercat-pdo-sdo-and-sdo-slicing.md`.
+- In the supervisor, `ECAdapter::deviceValidation()` checks every trusted
+  slave's EEPROM identity against `devices.ini` (ESI XML loading is currently
+  disabled and retained for a future revision). `[global] strict_slave_mode`
+  selects strict versus name-mapped matching; each device group's
+  `strict_complete` flag in `devices.ini` decides whether that product must be
+  complete before its segment is published, or may start partial
+  (`ScanResult::Incomplete`). Ready groups start while another strict group
+  waits. Segments and registry entries are created only after validation and
+  are released on failure/disconnect. See `device-validation.md` and
+  `supervisor-and-groups.md`.
 - Clients write control data into the output ring using `slave_mask` and the
   per-slave offsets from the descriptor; `ECAdapter` applies them before each
   send.
