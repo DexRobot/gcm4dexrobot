@@ -257,7 +257,7 @@ The authoritative public contract is `docs/grcm-ipc-abi.md`. Summary:
   bounded steps (one datagram per cycle by default), so SDO adds no unbounded
   bus hold; a transfer may take several PDO cycles. Segmented transfers are
   sliced across cycles. See `ethercat-pdo-sdo-and-sdo-slicing.md`.
-- In the supervisor, `ECAdapter::deviceValidation()` checks every trusted
+- In the supervisor, `ECAdapter::deviceValidation()` checks every scanned
   slave's EEPROM identity against `devices.ini` (ESI XML loading is currently
   disabled and retained for a future revision). `[global] strict_slave_mode`
   selects strict versus name-mapped matching; each device group's

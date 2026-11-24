@@ -86,7 +86,8 @@ typedef enum grcm_result
     GRCM_ERR_TIMEOUT   = 8
 } grcm_result;
 
-/* One active device-group segment in the registry. */
+/* One active product-wise device-group segment in the registry (for example
+ * "DexHand021Pro", not an individual EC slave). */
 typedef struct grcm_group_info
 {
     char     name[GRCM_MAX_GROUP_NAME]; /* NUL-terminated group name */

@@ -35,7 +35,6 @@
 #include "typedefs.hxx"
 #include "ectypes.hxx"
 #include "DeviceManifest.hxx"
-#include "EsiCatalog.hxx"
 #include "GrcmIpcConfig.hxx"
 #include "GrcmRegistry.hxx"
 #include "IConnAdapter.hxx"
@@ -48,13 +47,6 @@ class GCMServerRWMem;
 
 namespace DexRobot::EC
 {
-
-enum class TRUSTED_EC_VID : uint32_t
-{
-    DEX_ROBOT        = 0x00000001,
-    DEX_ROBOT_LEGACY = 0x000012A9,
-    SEEN_PIN         = 0x00ff2000,
-};
 
 class ECAdapter final : public IConnAdapter
 {
@@ -70,8 +62,9 @@ private:
         uint16_t outputOffset = 0;  // offset into the group's output image
     };
 
-    // Runtime resources of one active device group. Only the supervisor
-    // creates and destroys these, with the PDO/SDO threads stopped.
+    // Runtime resources of one active product-wise device group (for example
+    // DexHand021Pro). Only the supervisor creates and destroys these, with
+    // the PDO/SDO threads stopped.
     struct GroupRuntime
     {
         std::string name;
@@ -109,7 +102,6 @@ private:
     [[nodiscard]] bool stopRequestedNow() const noexcept;
 
     bool loadIpcConfig(std::string &error);
-    bool loadEsiCatalog(std::string &error);
     bool loadDeviceValidationConfig(std::string &error);
     bool ensureBusOpen(std::string &error);
     void teardownBus();
@@ -117,7 +109,7 @@ private:
 
     void supervisorProc();
     ScanResult scanAndValidate(std::string &error);
-    void collectTrustedSlaves(int slaveCount);
+    void collectScannedSlaves(int slaveCount);
     bool buildGroups(std::string &error);
     bool createGroupIpc(GroupRuntime &group, std::string &error);
     bool configureBusToOp(std::string &error);
@@ -238,7 +230,6 @@ private:
     GCMServerRWMemConfig  ipcConfig;
     Bus                   bus;
     std::vector<EcSlaveInfo> slaves;
-    std::vector<uint32_t> untrusted_slaves;
     Runtime               runtime;
 
     std::atomic<bool> stopRequested{false};
@@ -247,15 +238,7 @@ private:
 
     std::string ipcConfigPath;
 
-    // ESI XML support is retained for a future revision. It is not loaded by
-    // the current server (devices.ini is the declaration source), so these
-    // stay empty/false; loadEsiCatalog() is kept for that future use.
-    EsiCatalog esiCatalog;
-    bool       esiAvailable{false};
-    bool       esiRequired{false};
-
-    // Inventory used for completeness checks and as the declaration source
-    // for vendors without an ESI description (for example SEENPIN).
+    // devices.ini is the sole identity/completeness declaration source.
     DeviceManifest deviceManifest;
     bool           deviceManifestAvailable{false};
 

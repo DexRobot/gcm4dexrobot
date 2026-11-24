@@ -105,21 +105,6 @@ bool loadConfigIni(const std::string &explicitPath, IniConfig &ini,
     return true;
 }
 
-bool isDexRobotVendor(const uint32_t vendorId)
-{
-    return vendorId == static_cast<uint32_t>(TRUSTED_EC_VID::DEX_ROBOT)
-           || vendorId == static_cast<uint32_t>(TRUSTED_EC_VID::DEX_ROBOT_LEGACY);
-}
-
-// The two DexRobot vendor ids are aliases of the same device family.
-bool sameVendorFamily(const uint32_t lhs, const uint32_t rhs)
-{
-    if (lhs == rhs)
-        return true;
-
-    return isDexRobotVendor(lhs) && isDexRobotVendor(rhs);
-}
-
 // Deterministic System V key for a non-primary device-group segment.
 uint32_t grcmGroupKey(const std::string &name)
 {
@@ -144,44 +129,6 @@ uint32_t grcmGroupKey(const std::string &name)
     return hash;
 }
 
-const EsiDevice *findEsiByProduct(const EsiCatalog &catalog,
-                                  const uint32_t vendorId,
-                                  const uint32_t productId)
-{
-    // Exact vendor id first, then the other DexRobot vendor alias.
-    for (const EsiDevice &device : catalog.devices())
-    {
-        if (device.vendorId == vendorId && device.productCode == productId)
-            return &device;
-    }
-
-    if (!isDexRobotVendor(vendorId))
-        return nullptr;
-
-    for (const EsiDevice &device : catalog.devices())
-    {
-        if (isDexRobotVendor(device.vendorId)
-            && device.productCode == productId)
-        {
-            return &device;
-        }
-    }
-
-    return nullptr;
-}
-
-bool esiHasVendorFamily(const EsiCatalog &catalog, const uint32_t vendorId)
-{
-    if (catalog.hasVendor(vendorId))
-        return true;
-
-    return isDexRobotVendor(vendorId)
-           && (catalog.hasVendor(
-                   static_cast<uint32_t>(TRUSTED_EC_VID::DEX_ROBOT))
-               || catalog.hasVendor(
-                   static_cast<uint32_t>(TRUSTED_EC_VID::DEX_ROBOT_LEGACY)));
-}
-
 const DeviceSlaveSpec *findManifestSpec(const DeviceManifest &manifest,
                                         const EcSlaveInfo &info,
                                         const bool strict)
@@ -198,7 +145,7 @@ const DeviceSlaveSpec *findManifestSpec(const DeviceManifest &manifest,
 
             for (const DeviceSlaveSpec &spec : group.slaves)
             {
-                if (sameVendorFamily(spec.vendorId, info.vendorId)
+                if (spec.vendorId == info.vendorId
                     && spec.productId == info.productId)
                 {
                     return &spec;
@@ -233,7 +180,7 @@ const DeviceSlaveSpec *findManifestSpec(const DeviceManifest &manifest,
 bool slaveMatchesSpec(const EcSlaveInfo &info, const DeviceSlaveSpec &spec,
                       const bool strict)
 {
-    if (sameVendorFamily(spec.vendorId, info.vendorId)
+    if (spec.vendorId == info.vendorId
         && spec.productId == info.productId)
     {
         return true;
@@ -398,7 +345,6 @@ void ECAdapter::teardownBus()
     sdoCyclicActive.store(false, std::memory_order_relaxed);
     bus.expectedWkc = 0;
     slaves.clear();
-    untrusted_slaves.clear();
 }
 
 bool ECAdapter::loadIpcConfig(std::string &error)
@@ -508,7 +454,7 @@ bool ECAdapter::buildGroups(std::string &error)
 
     if (slaves.empty())
     {
-        error = "no trusted slaves connected";
+        error = "no scanned slaves connected";
         return false;
     }
 
@@ -826,30 +772,13 @@ bool ECAdapter::createGroupIpc(GroupRuntime &group, std::string &error)
     return true;
 }
 
-void ECAdapter::collectTrustedSlaves(const int slaveCount)
+void ECAdapter::collectScannedSlaves(const int slaveCount)
 {
     slaves.clear();
 
     for (int s = 1; s <= slaveCount; ++s)
     {
         const ec_slavet &sl = bus.ctx.slavelist[s];
-
-        if (!isDexRobotVendor(sl.eep_man)
-            && sl.eep_man != static_cast<uint32_t>(TRUSTED_EC_VID::SEEN_PIN))
-        {
-            const auto it = std::find_if(
-                untrusted_slaves.begin(), untrusted_slaves.end(),
-                [&](const uint32_t &vid) { return vid == sl.eep_man; });
-
-            if (it == untrusted_slaves.end())
-            {
-                untrusted_slaves.push_back(sl.eep_man);
-                std::printf("EtherCAT slave node of untrusted supplier"
-                            "(VID=0x%08x) is detected.\n", sl.eep_man);
-            }
-
-            continue;
-        }
 
         EcSlaveInfo info;
         info.slave     = static_cast<uint8_t>(s);
@@ -1057,10 +986,10 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
         return false;
     }
 
-    collectTrustedSlaves(slaveCount);
+    collectScannedSlaves(slaveCount);
     if (slaves.empty())
     {
-        error = "no trusted slaves after topology change";
+        error = "no scanned slaves after topology change";
         return false;
     }
 
@@ -1208,71 +1137,6 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
 
     startDebug("live topology update: " + std::to_string(groups.size())
                + " group(s) active");
-    return true;
-}
-
-bool ECAdapter::loadEsiCatalog(std::string &error)
-{
-    esiCatalog = EsiCatalog{};
-    esiAvailable = false;
-    esiRequired = false;
-
-    IniConfig ini;
-    if (!loadConfigIni(ipcConfigPath, ini, error))
-        return false;
-
-    uint32_t required = 0;
-    if (ini.has("esi", "required")
-        && !ini.getUInt("esi", "required", required, error))
-    {
-        return false;
-    }
-
-    if (required > 1)
-    {
-        error = "[esi] required must be 0 or 1";
-        return false;
-    }
-    esiRequired = required != 0;
-
-    std::string path;
-    if (ini.has("esi", "path")
-        && !ini.getString("esi", "path", path, error))
-    {
-        return false;
-    }
-
-    if (path.empty())
-    {
-        if (esiRequired)
-        {
-            error = "[esi] required=1 but path is empty";
-            return false;
-        }
-        return true;
-    }
-
-    std::string loadError;
-    if (!esiCatalog.load(path, loadError))
-    {
-        // A missing/unreadable catalog is only fatal when the operator
-        // declared it required; otherwise the old behavior is preserved.
-        if (esiRequired)
-        {
-            error = loadError;
-            return false;
-        }
-
-        std::fprintf(stderr,
-                     "warning: ESI catalog '%s': %s; slave product codes "
-                     "will not be validated\n",
-                     path.c_str(), loadError.c_str());
-        return true;
-    }
-
-    esiAvailable = true;
-    startDebug("ESI catalog: " + std::to_string(esiCatalog.size())
-               + " device(s) from '" + path + "'");
     return true;
 }
 
@@ -1695,285 +1559,97 @@ bool ECAdapter::deviceValidation(const Bus &bus)
         return false;
     };
 
-    // ---- per-slave identity ------------------------------------------------
+    // ---- per-slave identity (devices.ini only) ----------------------------
     for (EcSlaveInfo &info : slaves)
     {
         const uint32_t actualRevision =
             bus.ctx.slavelist[info.slave].eep_rev;
 
-        bool declared = false;
+        const DeviceSlaveSpec *spec =
+            deviceManifestAvailable
+                ? findManifestSpec(deviceManifest, info, cfg.strictSlaveMode)
+                : nullptr;
 
-        if (isDexRobotVendor(info.vendorId) && esiAvailable)
+        if (spec != nullptr)
         {
-            const bool esiFamily = esiHasVendorFamily(esiCatalog,
-                                                      info.vendorId);
+            const bool exactIdentity =
+                spec->vendorId == info.vendorId
+                && spec->productId == info.productId;
 
-            if (cfg.strictSlaveMode)
+            info.deviceType        = spec->name;
+            info.esiVendorId       = spec->vendorId;
+            info.esiProductId      = spec->productId;
+            info.esiRevision       = spec->revision;
+            info.identityMapped    = !exactIdentity;
+            info.declarationSource = "manifest";
+
+            if (report)
             {
-                // Vendor family + ProductCode must agree; RevisionNo is
-                // recorded but does not decide the match.
-                const EsiDevice *device =
-                    findEsiByProduct(esiCatalog, info.vendorId,
-                                     info.productId);
-
-                if (device != nullptr)
+                if (exactIdentity)
                 {
-                    info.deviceType     = device->typeName;
-                    info.esiVendorId    = device->vendorId;
-                    info.esiProductId   = device->productCode;
-                    info.esiRevision    = device->revisionNo;
-                    info.identityMapped = false;
-                    info.declarationSource = "esi";
-                    declared = true;
-
-                    if (report)
-                    {
-                        const bool vendorAlias = device->vendorId != info.vendorId;
-                        std::printf(
-                            "EtherCAT slave %d: identity %s/%s/%s matched "
-                            "ESI type '%s' (%s/%s/%s)%s\n",
-                            info.slave,
-                            toHex32(info.vendorId).c_str(),
-                            toHex32(info.productId).c_str(),
-                            toHex32(actualRevision).c_str(),
-                            info.deviceType.c_str(),
-                            toHex32(device->vendorId).c_str(),
-                            toHex32(device->productCode).c_str(),
-                            toHex32(device->revisionNo).c_str(),
-                            vendorAlias ? " via vendor alias" : "");
-                    }
-
-                    if (report && device->revisionNo != actualRevision)
-                    {
-                        std::fprintf(
-                            stderr,
-                            "warning: slave %d: ESI RevisionNo=%s but "
-                            "EEPROM revision=%s\n",
-                            info.slave, toHex32(device->revisionNo).c_str(),
-                            toHex32(actualRevision).c_str());
-                    }
+                    std::printf(
+                        "EtherCAT slave %d: identity %s/%s/%s declared by "
+                        "devices.ini '%s' (%s/%s/%s)\n",
+                        info.slave,
+                        toHex32(info.vendorId).c_str(),
+                        toHex32(info.productId).c_str(),
+                        toHex32(actualRevision).c_str(),
+                        info.deviceType.c_str(),
+                        toHex32(spec->vendorId).c_str(),
+                        toHex32(spec->productId).c_str(),
+                        toHex32(spec->revision).c_str());
                 }
-                else if (esiFamily)
+                else
                 {
-                    std::string expected;
-                    for (const EsiDevice &candidate : esiCatalog.devices())
-                    {
-                        if (!sameVendorFamily(candidate.vendorId,
-                                              info.vendorId))
-                        {
-                            continue;
-                        }
-
-                        if (!expected.empty())
-                            expected += ", ";
-                        expected += toHex32(candidate.vendorId) + "/"
-                                    + toHex32(candidate.productCode) + "/"
-                                    + toHex32(candidate.revisionNo);
-                        if (!candidate.typeName.empty())
-                            expected += " (" + candidate.typeName + ")";
-                    }
-
-                    return setFailure(
-                        ErrorCode::ERR_DEV_TYPE_MISMATCH,
-                        FaultDomain::Device,
-                        "slave " + std::to_string(info.slave)
-                            + " SII name='" + info.name + "'"
-                            + " EEPROM=" + toHex32(info.vendorId) + "/"
-                            + toHex32(info.productId) + "/"
-                            + toHex32(actualRevision)
-                            + "; ESI expects " + expected,
-                        "load the ESI XML that matches the connected device, "
-                        "or set strict_slave_mode=0");
-                }
-                // No ESI description for this vendor: fall back to the
-                // device manifest below.
-            }
-            else
-            {
-                const EsiMatch match = esiCatalog.match(
-                    info.vendorId, info.productId, actualRevision, info.name);
-
-                if (match.device != nullptr)
-                {
-                    info.deviceType     = match.device->typeName;
-                    info.esiVendorId    = match.device->vendorId;
-                    info.esiProductId   = match.device->productCode;
-                    info.esiRevision    = match.device->revisionNo;
-                    info.identityMapped = !match.exact;
-                    info.declarationSource = "esi";
-                    declared = true;
-
-                    if (report)
-                    {
-                        if (match.exact)
-                        {
-                            std::printf(
-                                "EtherCAT slave %d: identity %s/%s/%s "
-                                "matches ESI type '%s'\n",
-                                info.slave,
-                                toHex32(info.vendorId).c_str(),
-                                toHex32(info.productId).c_str(),
-                                toHex32(actualRevision).c_str(),
-                                info.deviceType.c_str());
-                        }
-                        else
-                        {
-                            std::printf(
-                                "EtherCAT slave %d: EEPROM %s/%s/%s mapped "
-                                "to ESI type '%s' (%s/%s/%s) by device name "
-                                "'%s'\n",
-                                info.slave,
-                                toHex32(info.vendorId).c_str(),
-                                toHex32(info.productId).c_str(),
-                                toHex32(actualRevision).c_str(),
-                                info.deviceType.c_str(),
-                                toHex32(match.device->vendorId).c_str(),
-                                toHex32(match.device->productCode).c_str(),
-                                toHex32(match.device->revisionNo).c_str(),
-                                info.name.c_str());
-                        }
-                    }
-
-                    if (report && match.device->revisionNo != actualRevision)
-                    {
-                        std::fprintf(
-                            stderr,
-                            "warning: slave %d: ESI RevisionNo=%s but "
-                            "EEPROM revision=%s\n",
-                            info.slave, toHex32(match.device->revisionNo).c_str(),
-                            toHex32(actualRevision).c_str());
-                    }
-                }
-                else if (esiFamily)
-                {
-                    std::string expected;
-                    for (const EsiDevice &candidate : esiCatalog.devices())
-                    {
-                        if (!sameVendorFamily(candidate.vendorId,
-                                              info.vendorId))
-                        {
-                            continue;
-                        }
-
-                        if (!expected.empty())
-                            expected += ", ";
-                        expected += toHex32(candidate.vendorId) + "/"
-                                    + toHex32(candidate.productCode) + "/"
-                                    + toHex32(candidate.revisionNo);
-                        if (!candidate.typeName.empty())
-                            expected += " (" + candidate.typeName + ")";
-                    }
-
-                    return setFailure(
-                        ErrorCode::ERR_DEV_TYPE_MISMATCH,
-                        FaultDomain::Device,
-                        "slave " + std::to_string(info.slave)
-                            + " SII name='" + info.name + "'"
-                            + " EEPROM=" + toHex32(info.vendorId) + "/"
-                            + toHex32(info.productId) + "/"
-                            + toHex32(actualRevision)
-                            + "; ESI entries: " + expected,
-                        "load the ESI XML that matches the connected device, "
-                        "or set strict_slave_mode=0");
+                    std::printf(
+                        "EtherCAT slave %d: EEPROM %s/%s/%s mapped to "
+                        "devices.ini '%s' (%s/%s/%s) by device name '%s'\n",
+                        info.slave,
+                        toHex32(info.vendorId).c_str(),
+                        toHex32(info.productId).c_str(),
+                        toHex32(actualRevision).c_str(),
+                        info.deviceType.c_str(),
+                        toHex32(spec->vendorId).c_str(),
+                        toHex32(spec->productId).c_str(),
+                        toHex32(spec->revision).c_str(),
+                        info.name.c_str());
                 }
             }
-        }
 
-        if (!declared)
-        {
-            // Vendors without an ESI (for example SEENPIN) are declared by
-            // the device manifest, which also carries the expected counts.
-            const DeviceSlaveSpec *spec =
-                deviceManifestAvailable
-                    ? findManifestSpec(deviceManifest, info,
-                                       cfg.strictSlaveMode)
-                    : nullptr;
-
-            if (spec != nullptr)
+            if (report && spec->revision != actualRevision)
             {
-                const bool exactIdentity =
-                    sameVendorFamily(spec->vendorId, info.vendorId)
-                    && spec->productId == info.productId;
-
-                info.deviceType     = spec->name;
-                info.esiVendorId    = spec->vendorId;
-                info.esiProductId   = spec->productId;
-                info.esiRevision    = spec->revision;
-                info.identityMapped = !exactIdentity;
-                info.declarationSource = "manifest";
-                declared = true;
-
-                if (report)
-                {
-                    if (exactIdentity)
-                    {
-                        std::printf(
-                            "EtherCAT slave %d: identity %s/%s/%s declared "
-                            "by device manifest '%s' (%s/%s/%s)\n",
-                            info.slave,
-                            toHex32(info.vendorId).c_str(),
-                            toHex32(info.productId).c_str(),
-                            toHex32(actualRevision).c_str(),
-                            info.deviceType.c_str(),
-                            toHex32(spec->vendorId).c_str(),
-                            toHex32(spec->productId).c_str(),
-                            toHex32(spec->revision).c_str());
-                    }
-                    else
-                    {
-                        std::printf(
-                            "EtherCAT slave %d: EEPROM %s/%s/%s mapped to "
-                            "device manifest '%s' (%s/%s/%s) by device name "
-                            "'%s'\n",
-                            info.slave,
-                            toHex32(info.vendorId).c_str(),
-                            toHex32(info.productId).c_str(),
-                            toHex32(actualRevision).c_str(),
-                            info.deviceType.c_str(),
-                            toHex32(spec->vendorId).c_str(),
-                            toHex32(spec->productId).c_str(),
-                            toHex32(spec->revision).c_str(),
-                            info.name.c_str());
-                    }
-                }
-
-                if (report && spec->revision != actualRevision)
-                {
-                    std::fprintf(
-                        stderr,
-                        "warning: slave %d: manifest revision=%s but EEPROM "
-                        "revision=%s\n",
-                        info.slave, toHex32(spec->revision).c_str(),
-                        toHex32(actualRevision).c_str());
-                }
-            }
-            else if (cfg.strictSlaveMode)
-            {
-                return setFailure(
-                    ErrorCode::ERR_DEV_TYPE_MISMATCH,
-                    FaultDomain::Configuration,
-                    "slave " + std::to_string(info.slave)
-                        + " SII name='" + info.name + "'"
-                        + " EEPROM=" + toHex32(info.vendorId) + "/"
-                        + toHex32(info.productId) + "/"
-                        + toHex32(actualRevision)
-                        + " has no devices.ini declaration",
-                    "add the slave to device_config or set "
-                    "strict_slave_mode=0");
-            }
-            else if (report
-                     && std::find(declarationWarnedVendors.begin(),
-                                  declarationWarnedVendors.end(),
-                                  info.vendorId)
-                            == declarationWarnedVendors.end())
-            {
-                declarationWarnedVendors.push_back(info.vendorId);
                 std::fprintf(
                     stderr,
-                    "warning: slave is not declared in devices.ini "
-                    "(VID=%s, SII name '%s'); identity will not be validated\n",
-                    toHex32(info.vendorId).c_str(), info.name.c_str());
+                    "warning: slave %d: devices.ini revision=%s but EEPROM "
+                    "revision=%s\n",
+                    info.slave, toHex32(spec->revision).c_str(),
+                    toHex32(actualRevision).c_str());
             }
+        }
+        else if (cfg.strictSlaveMode)
+        {
+            return setFailure(
+                ErrorCode::ERR_DEV_TYPE_MISMATCH, FaultDomain::Device,
+                "slave " + std::to_string(info.slave)
+                    + " SII name='" + info.name + "'"
+                    + " EEPROM=" + toHex32(info.vendorId) + "/"
+                    + toHex32(info.productId) + "/"
+                    + toHex32(actualRevision)
+                    + " has no devices.ini declaration",
+                "add the slave to device_config or set strict_slave_mode=0");
+        }
+        else if (report
+                 && std::find(declarationWarnedVendors.begin(),
+                              declarationWarnedVendors.end(),
+                              info.vendorId)
+                        == declarationWarnedVendors.end())
+        {
+            declarationWarnedVendors.push_back(info.vendorId);
+            std::fprintf(
+                stderr,
+                "warning: slave is not declared in devices.ini "
+                "(VID=%s, SII name '%s'); identity will not be validated\n",
+                toHex32(info.vendorId).c_str(), info.name.c_str());
         }
     }
 
@@ -2158,13 +1834,6 @@ bool ECAdapter::start()
     declarationWarnedVendors.clear();
     unhealthyChecks = 0;
     listenEnabled.store(false, std::memory_order_relaxed);
-
-    // ESI XML loading is intentionally disabled: devices.ini is the
-    // declaration source. Keep the catalog empty so the ESI path stays
-    // available for a future revision without influencing validation now.
-    esiCatalog = EsiCatalog{};
-    esiAvailable = false;
-    esiRequired = false;
 
     if (interface_name.empty())
     {
@@ -2356,7 +2025,7 @@ ECAdapter::ScanResult ECAdapter::scanAndValidate(std::string &error)
         }
     }
 
-    collectTrustedSlaves(slaveCount);
+    collectScannedSlaves(slaveCount);
 
     if (slaves.empty())
         return ScanResult::NoSlaves;

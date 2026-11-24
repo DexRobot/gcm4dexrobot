@@ -381,9 +381,8 @@ int main(int argc, char **argv)
     std::signal(SIGINT, onStopSignal);
     std::signal(SIGTERM, onStopSignal);
 
-    // start() blocks while it waits for slaves; let it poll the signal flag
-    // so a signal also interrupts the scan. close() wakes it immediately via
-    // the scan promise when it is called instead.
+    // start() launches the supervisor and returns immediately. The supervisor
+    // polls the signal flag, so SIGINT/SIGTERM stops scanning/reconnection.
     if (auto *ec = dynamic_cast<DexRobot::EC::ECAdapter *>(adapter.get()); ec != nullptr)
     {
         ec->setIpcConfigFile(ipcConfigPath);

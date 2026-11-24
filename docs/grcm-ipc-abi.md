@@ -12,9 +12,13 @@ provided C ABI library.
 
 ## 1. Discovery: group registry and per-group segments
 
-The server creates one data segment per active **device group** (an enabled
-`[device-<name>]` section with matching slaves), plus one small registry
-segment. The fixed keys are:
+Terminology: a **device group** is a **product-wise device** (for example
+`DexHand021Pro`, declared by a `[device-<name>]` section), not an individual
+EC slave. A product group contains the EC devices/slaves listed in that
+section.
+
+The server creates one data segment per active product-wise device group,
+plus one small registry segment. The fixed keys are:
 
 | segment | key | derivation |
 |---|---|---|
@@ -112,7 +116,7 @@ Important fields:
 | `abi_version` | public ABI version |
 | `data_layout_version` | slot/queue layout version |
 | `key` | SysV key of this group segment |
-| `group_name` | device group name (e.g. `DexHand021Pro`) |
+| `group_name` | product-wise device group name (e.g. `DexHand021Pro`) |
 | `segment_size` | requested segment size |
 | `config` | queue depths and payload limits (`IpcConfig`) |
 | `pdo_frames_offset`, `pdo_slot_stride` | input PDO ring |
@@ -153,18 +157,18 @@ Each `slaves[]` entry carries the actual EEPROM identity in `vendor_id`,
 `esi_product_id`, `esi_revision`, `device_type` and `declared_source`.
 
 Declarations currently come from the device inventory
-(`declared_source = "manifest"`) for every slave. The ESI XML path
-(`declared_source = "esi"`) remains implemented and the files are installed,
-but the current server does not load them; that path is reserved for a future
-revision. Vendor ids `0x00000001` and `0x000012A9` are aliases of the same
-DexRobot family.
+(`declared_source = "manifest"`) for every slave. The `declared_source =
+"esi"` value is reserved for a future revision: the ESI parser and XML files
+are retained, but the current server has no path that loads them. Matching
+uses the **configured** vendor ID from `devices.ini` exactly; there is no
+hardcoded trusted-vendor list or vendor alias.
 
-With `strict_slave_mode = 1` the server requires the vendor family and
+With `strict_slave_mode = 1` the server requires the configured vendor ID and
 ProductCode to agree with a declaration. RevisionNo is recorded (and a
 difference is logged) but does not decide the match. With
-`strict_slave_mode = 0` an exact vendor/product/revision match is preferred;
-otherwise the SII device name is mapped to the declared type name and
-`identity_mapped` is true.
+`strict_slave_mode = 0` a vendor/product match is preferred; otherwise the
+SII device name is mapped to the declared type name and `identity_mapped` is
+true. In both modes RevisionNo is recorded but does not decide the match.
 
 Each enabled device group's `strict_complete` flag in `devices.ini` decides
 whether it must be complete before its segment is published. Groups with

@@ -4,8 +4,10 @@
 **Updated:** 2026-11-23 — ESI XML loading disabled; `devices.ini` is the sole
 declaration source.
 **Scope:** How `ECAdapter::deviceValidation()` decides whether the connected
-slave chain is the expected device, what global `strict_slave_mode` and each
-group's `strict_complete` change, and how to declare slaves in `devices.ini`.
+slave chain is the expected **product-wise device** (e.g. `DexHand021Pro`,
+declared by a `[device-<name>]` section), what global `strict_slave_mode` and
+each group's `strict_complete` change, and how to declare the product's EC
+slaves in `devices.ini`. "Slave"/"EC device" means one EtherCAT node.
 
 ---
 
@@ -50,8 +52,10 @@ slave0 = 0x00000001|0x00000009|0x00000002|1|OtherProduct
 - `slaveN = vendor|product|revision|count|SII-name`; keys are contiguous from
   `slave0`.
 
-The two DexRobot vendor ids `0x00000001` and `0x000012A9` are treated as one
-vendor family, so a device may report either one.
+Matching is against the **configured** `vendor` value, exactly. There is no
+hardcoded trusted-vendor list and no vendor-alias table in the server: any
+vendor/product declared in `devices.ini` is accepted, and an undeclared one is
+reported under strict identity mode.
 
 ---
 
@@ -59,11 +63,11 @@ vendor family, so a device may report either one.
 
 ### `strict_slave_mode`
 
-- `1`: a slave's **vendor family + ProductCode** must agree with a declared
+- `1`: a slave's **vendor ID + ProductCode** must agree with a declared
   inventory entry. RevisionNo is recorded in the descriptor; a difference from
   the EEPROM revision is logged but does not reject the slave. A missing or
   empty manifest is a startup error.
-- `0`: an exact vendor/product/revision match is preferred; otherwise the SII
+- `0`: the configured vendor/product match is preferred; otherwise the SII
   device name is mapped to the declared inventory name. This keeps editions
   that disagree on the numeric identity usable during a transition.
 
@@ -110,21 +114,23 @@ empty) disables this requirement.
 
 ## 3. Matching rules
 
-For each trusted slave (`vendor 1`, `0x12A9`, `0x00FF2000`), `devices.ini` is
-the sole declaration source:
+For **every scanned slave**, the actual EEPROM identity is compared with the
+configured declarations in `devices.ini` — there is no hardcoded vendor list:
 
 1. **Strict (`strict_slave_mode=1`)**
-   - find an inventory entry whose vendor family + ProductCode match; enabled
-     groups are searched before disabled ones;
+   - find an inventory entry whose configured vendor ID + ProductCode match
+     the actual slave; enabled groups are searched before disabled ones;
    - record the declared revision/name; a revision difference is logged but
-     not rejected.
+     not rejected;
+   - no match → identity failure (`DEV_TYPE_MISMATCH`).
 2. **Non-strict (`strict_slave_mode=0`)**
-   - exact vendor/product/revision match first;
+   - configured vendor/product match first (revision is recorded, not
+     matched);
    - otherwise map the SII device name to the inventory name.
 3. **No declaration**
    - strict: startup fails with `DEV_TYPE_MISMATCH`;
-   - non-strict: a warning is logged and the slave is used without a declared
-     identity.
+   - non-strict: a warning is logged; the slave does not join any declared
+     device group.
 
 A present slave that is not part of the inventory is reported as a warning; it
 does not count toward completeness. ESI XML matching remains implemented in
@@ -155,7 +161,7 @@ devices may connect at any time afterwards. The supervisor runs:
 
 ```
 ecx_config_init()
-  -> build trusted-slave list
+  -> collect every scanned slave
   -> deviceValidation()
        identity: devices.ini, strict or name-mapped
        completeness: per enabled device group
@@ -184,8 +190,8 @@ Example (strict, one enabled group complete):
 
 ```
 device manifest 'DexHand021Pro': enabled, expects 4 slave(s)
-EtherCAT slave 1: identity 0x00FF2000/0x26483052/0x00020111 declared by device manifest 'SEENPIN Servo Driver'
-EtherCAT slave 3: identity 0x00000001/0x00000002/0x00000001 declared by device manifest 'DexHand021Pro'
+EtherCAT slave 1: identity 0x00FF2000/0x26483052/0x00020111 declared by devices.ini 'SEENPIN Servo Driver' (0x00FF2000/0x26483052/0x00020111)
+EtherCAT slave 3: identity 0x00000001/0x00000002/0x00000001 declared by devices.ini 'DexHand021Pro' (0x00000001/0x00000002/0x00000001)
 EtherCAT device group 'DexHand021Pro': inventory complete (4/4 slaves)
 ```
 

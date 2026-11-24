@@ -80,6 +80,7 @@ message SegmentDescriptor {
     uint32 pdo_output_depth          = 15;
     repeated SlaveLayout slaves      = 16;
 
-    // Device group this segment belongs to (e.g. "DexHand021Pro").
+    // Product-wise device group this segment belongs to (e.g.
+    // "DexHand021Pro"), not an individual EC slave.
     string group_name                = 17;
 }

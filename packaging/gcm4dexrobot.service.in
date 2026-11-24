@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# Override with: sudo systemctl edit gecm4dexrobot.service
+# Override with: sudo systemctl edit gcm4dexrobot.service
 # Empty means "auto-select the first usable interface"; set e.g. "-i eth0"
 # to pin a specific one.
 Environment="GCM4DEXROBOT_ARGS="

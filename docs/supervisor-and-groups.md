@@ -26,7 +26,7 @@ start()
   -> supervisor thread
        SCANNING
          detectSlaveCount / ecx_config_init
-         build trusted-slave list
+         collect all scanned slaves
          deviceValidation()
          |- no ready group              -> retry
          |    (strict_complete groups incomplete)
@@ -58,9 +58,10 @@ supervisor, which tears down groups and the bus; the registry is then removed.
 
 ## 2. Device groups and keys
 
-A *device group* is an enabled `[device-<name>]` section in `devices.ini` that
-has matching slaves present. One independent `GCMServerRWMem` segment is
-created per group:
+A *device group* is the runtime form of one **product-wise device type**
+(e.g. `DexHand021Pro`), declared by an enabled `[device-<name>]` section in
+`devices.ini`; its `slaveN` entries are EC devices/slaves on the chain. One
+independent `GCMServerRWMem` segment is created per product group:
 
 - the first present enabled group keeps the legacy fixed key
   `GRCM_IPC_KEY` (`0x6E406BC0`);

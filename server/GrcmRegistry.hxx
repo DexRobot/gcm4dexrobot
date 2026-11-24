@@ -22,10 +22,11 @@ namespace DexRobot
 
 // Server-side owner of the GRCM group registry segment.
 //
-// The registry maps device-group names to the System V key of their data
-// segment. It is a small fixed-size segment at GRCM_REGISTRY_KEY and uses a
-// seqlock (grcm_registry_header::write_seq) so clients can snapshot it
-// without sharing a mutex.
+// The registry maps product-wise device-group names (for example
+// "DexHand021Pro") to the System V key of their data segment. It is a small
+// fixed-size segment at GRCM_REGISTRY_KEY and uses a seqlock
+// (grcm_registry_header::write_seq) so clients can snapshot it without
+// sharing a mutex.
 class GrcmRegistry final
 {
 public:

@@ -203,10 +203,16 @@ if(GCM4DexRobot_SOURCES)
         DESTINATION dexrobot/proto
     )
     install(FILES
+        "${CMAKE_CURRENT_SOURCE_DIR}/docs/system-architecture.md"
+        "${CMAKE_CURRENT_SOURCE_DIR}/docs/development-tutorials.md"
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/grcm-ipc-abi.md"
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/device-validation.md"
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/supervisor-and-groups.md"
         DESTINATION dexrobot/doc
+    )
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/docs/images/"
+        DESTINATION dexrobot/doc/images
+        FILES_MATCHING PATTERN "*.png"
     )
 
     if(TARGET grcm_ipc_client)

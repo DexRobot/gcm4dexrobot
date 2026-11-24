@@ -2,6 +2,13 @@
 
 General standalone EtherCAT master for DexRobot.
 
+## Architecture
+
+See [`docs/system-architecture.md`](docs/system-architecture.md) for the complete
+system, thread, IPC, registry, configuration and module architecture, with
+rendered diagrams. [`docs/development-tutorials.md`](docs/development-tutorials.md)
+contains the step-by-step development tutorials.
+
 ## Build
 
 Requires CMake ≥ 3.28, a C++20 compiler, and Protobuf development files.
@@ -21,7 +28,8 @@ sudo ./build/bin/Release/GCM4DexRobot -i eth0
 ```
 
 Starts a resident EtherCAT master on `eth0`. `start()` returns after launching
-a supervisor thread, which continuously scans the bus, validates device groups,
+a supervisor thread, which continuously scans the bus, validates product-wise
+device groups (for example `DexHand021Pro`, each composed of EC slaves),
 configures the bus when a complete device appears, and tears everything down if
 the chain is lost. Devices may therefore be connected or disconnected while the
 service is running. Topology changes are handled by a live update that reuses
@@ -29,8 +37,8 @@ the segments of unchanged device groups and only creates/removes the
 difference; a full rescan is reserved for bus health loss or a failed live
 update. Root is required because EtherCAT uses raw sockets.
 
-Each active device group (an enabled `[device-<name>]` section with matching
-slaves) gets its own shared-memory segment. A registry segment lists the active
+Each active product-wise device group (an enabled `[device-<name>]` section
+with matching EC slaves) gets its own shared-memory segment. A registry segment lists the active
 groups; clients enumerate it with `grcm_client_list_groups()` and attach with
 `grcm_client_open_group()`. `grcm_client_open()` keeps the legacy behaviour of
 attaching to the first/primary group.
@@ -106,6 +114,9 @@ service under `/usr/local/dexrobot`:
 /usr/local/dexrobot/
   bin/gcm4dexrobot
   bin/GRCMShmInfo
+  doc/system-architecture.md
+  doc/images/*.png
+  doc/development-tutorials.md
   doc/grcm-ipc-abi.md
   doc/device-validation.md
   doc/supervisor-and-groups.md
@@ -130,8 +141,8 @@ identifiers; the values are published in the segment descriptor for clients.
 
 The `[global]` section selects the device-validation policy:
 
-- `strict_slave_mode`: require vendor family + ProductCode to agree with the
-  `devices.ini` declaration. Defaults to **`1`** (also when `gcm4dr.ini` is
+- `strict_slave_mode`: require the configured vendor ID + ProductCode to
+  agree with the actual slave. Defaults to **`1`** (also when `gcm4dr.ini` is
   missing), so an unreadable `devices.ini` or missing declaration prevents
   startup. Set `0` explicitly to allow name-based/unvalidated identity.
 - `device_config`: expected slave inventory (default

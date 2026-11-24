@@ -18,8 +18,7 @@
 namespace DexRobot
 {
 
-// One expected slave group in a device inventory. Vendors without an ESI
-// description (for example SEENPIN 0x00FF2000) are declared here instead.
+// One expected EC-device (slave) group inside a product-wise device inventory.
 struct DeviceSlaveSpec
 {
     uint32_t    vendorId = 0;
@@ -29,8 +28,9 @@ struct DeviceSlaveSpec
     std::string name;     // expected SII device name (optional)
 };
 
-// One device type. Multiple device types may be enabled at the same time;
-// each enabled group has its own expected inventory.
+// One product-wise device type (for example DexHand021Pro). Multiple product
+// types may be enabled at the same time; each enabled group has its own
+// expected EC-slave inventory and completeness policy.
 struct DeviceGroup
 {
     std::string                  name;
@@ -46,8 +46,8 @@ struct DeviceGroup
     [[nodiscard]] size_t totalSlaves() const noexcept;
 };
 
-// Reads the device inventory: identity declarations plus the per-product
-// completeness policy.
+// Reads the product-wise device inventory: EC-slave identity declarations
+// plus the per-product completeness policy.
 //
 // File format:
 //
