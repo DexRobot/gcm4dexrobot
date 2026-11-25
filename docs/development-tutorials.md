@@ -50,19 +50,7 @@ GCM4DexRobot is a **resident EtherCAT master** for DexRobot products. It:
 - stays alive across link loss / device reconnect and applies topology
   changes as a live update.
 
-```text
-+----------------------+        System V shared memory         +----------------------+
-| client application(s)| <-----------------------------------> |  GCM4DexRobot server |
-|  C / C++ / Python    |   registry + one segment per group    |  (root / CAP_NET_RAW)|
-+----------------------+                                       +----------+-----------+
-                                                                          |
-                                                              raw EtherCAT frames
-                                                                          |
-                                                              +-----------v-----------+
-                                                              | EtherCAT slave chain  |
-                                                              | DexHand, SEENPIN, ... |
-                                                              +-----------------------+
-```
+![System context: client applications, System V shared memory, GCM4DexRobot server and the EtherCAT slave chain](images/system-context.png)
 
 There is no network control socket; discovery is by fixed System V keys and a
 shared group registry.
@@ -121,33 +109,7 @@ shared group registry.
 
 ### 2.3 Module dependency view
 
-```text
-                      +---------------------+
-                      | GCMServerMain       |
-                      +----------+----------+
-                                 |
-                +----------------v----------------+
-                | IConnAdapter / ConnInterface... |
-                +----------------+----------------+
-                                 |
-                      +----------v----------+
-                      | ECAdapter (gecm/)   |
-                      |  supervisor         |
-                      |  PDO / SDO threads  |
-                      +----+-----------+----+
-                           |           |
-          +----------------v--+     +--v------------------+
-          | GCMServerRWMem    |     | GrcmRegistry        |
-          | (+ GrcmIpcConfig) |     +---------------------+
-          +---------+---------+
-                    |
-          +---------v---------+      +---------------------+
-          | gcm_ipc.proto     |      | DeviceManifest      |
-          | public C ABI      |      | IniConfig           |
-          +-------------------+      | EsiCatalog (idle)   |
-                                     | logger / time utils |
-                                     +---------------------+
-```
+![Module dependency view](images/module-map.png)
 
 ---
 
@@ -163,31 +125,7 @@ shared group registry.
 | SDO (one per group) | `ECAdapter::sdoProc` | consumes that group's SDO request ring, executes CoE transfers through the PDO-driven mailbox, publishes responses |
 | signal handler | `GCMServerMain` | sets `volatile sig_atomic_t`; no locks/allocation |
 
-```text
-                        +----------------------+
-                        | main thread          |
-                        | start/listen/wait    |
-                        +----------+-----------+
-                                   | start()
-                        +----------v-----------+
-                        | supervisor thread    |
-                        | scan/validate/map/OP |
-                        | live update/teardown |
-                        +----+------------+----+
-                             |            |
-                   start/stop|            | create/destroy
-                             v            v
-                  +----------------+   +-------------------------+
-                  | PDO thread     |   | SDO thread / group      |
-                  | owns the bus   |   | waits on its SDO ring   |
-                  +-------+--------+   +------------+------------+
-                          |                         |
-                          |  shm publish/consume     |
-                          v                         v
-                  +-------------------------------------------+
-                  | per-group shared-memory segments          |
-                  +-------------------------------------------+
-```
+![Process and thread model](images/thread-model.png)
 
 Important invariants:
 
@@ -203,24 +141,7 @@ Important invariants:
 
 ### 3.2 Startup and shutdown sequence
 
-```text
-main:
-  parse args (-i, -t, --ipc-config)
-  ensure CAP_NET_RAW/CAP_NET_ADMIN (or root)
-  probe interface (local checks, no frames)
-  create ECAdapter
-  adapter->start():
-      - main config is REQUIRED (/etc/dexrobot/gcm4dr.ini or --ipc-config)
-      - parse [global]/[ipc]/[sdo]; load devices.ini
-      - strict_slave_mode default = 1; strict mode needs valid devices.ini
-      - ecx_init(); create registry segment; start supervisor
-      - return immediately
-  adapter->listen(true)
-  busy-wait until SIGINT/SIGTERM
-  adapter->close():
-      - stop supervisor, which tears down groups and the bus
-      - remove registry and all group segments
-```
+![Startup and shutdown sequence](images/startup-shutdown.png)
 
 A missing or unreadable main config prints a prominent reminder and exits.
 A missing/invalid/empty `devices.ini` under strict mode also exits.
@@ -229,37 +150,7 @@ A missing/invalid/empty `devices.ini` under strict mode also exits.
 
 ## 4. Supervisor state machine
 
-```text
-                +-----------+
-                | SCANNING  |<---------------------------+
-                +-----+-----+                            |
-                      | ecx_config_init                   |
-                      v                                   |
-               +--------------+   no ready group          |
-               | VALIDATION   |---------------------------+
-               +------+-------+                           |
-                      | ready / partial                    |
-                      v                                    |
-               +--------------+  failure/rollback          |
-               | INITIALIZING |---------------------------+
-               | map -> IPC   |
-               | SAFE-OP -> OP|
-               +------+-------+
-                      |
-                      v
-                +-----------+   WKC/state loss
-                |  ACTIVE   |---------------------------+
-                +-----+-----+                            |
-                      | topology change                  |
-                      v                                  |
-               +--------------+  failure                 |
-               | LIVE UPDATE  |--------------------------+
-               | reuse/add/   |
-               | remove groups|
-               +------+-------+
-                      |
-                      '--> ACTIVE
-```
+![Supervisor state machine](images/supervisor-state-machine.png)
 
 ### 4.1 Scan results (`ECAdapter::ScanResult`)
 
@@ -328,30 +219,11 @@ without a topology change also triggers teardown/rescan.
 
 ### 5.2 EtherCAT cycle
 
-```text
-pdoSyncProc (every cycle, default 1 ms):
-  wait until next deadline (busy-wait + cpuRelax)
-  lock BusMutex
-    for each active group: applyPdoOutputs(group)     # client -> process image
-    ecx_send_processdata()
-    wkc = ecx_receive_processdata()
-    serviceSdoMailbox()                                # cyclic CoE transport
-    DC phase trim
-  unlock
-  for each active group: publishGroupPdo(group, wkc)   # compact image -> shm
-  update lastWkc / pdoHealthy
-```
+![PDO cycle](images/pdo-cycle.png)
 
 ### 5.3 SDO path
 
-```text
-client -> group SDO request ring
-      -> per-group SDO thread (peek request, validate slave membership)
-      -> ecx_SDOread / ecx_SDOwrite
-           cyclic mailbox mode: PDO thread performs the mailbox steps
-           fallback: blocking exchange under BusMutex
-      -> SDO response ring -> client
-```
+![SDO path](images/sdo-path.png)
 
 Cyclic mode is the normal path: the mailbox is moved in bounded steps
 (one datagram per cycle by default, guarded before the next PDO send), so SDO
@@ -377,24 +249,7 @@ the ESI parser and XML files are retained for a future revision.
 
 Each active enabled group has its own System V segment. The segment layout is:
 
-```text
-offset 0     +-------------------------------+
-             | grcm_shm_prefix (32 bytes)    |  magic, ABI, size, descriptor
-             +-------------------------------+
-offset 32    | SegmentDescriptor (protobuf)  |  ≤ 4096 bytes
-             +-------------------------------+
-             | SharedHeader                  |  depths, offsets, layout table,
-             |                               |  seqlocks, process-shared mutexes
-             +-------------------------------+
-             | PDO input ring                |  server -> clients (SP/MR)
-             +-------------------------------+
-             | PDO output ring               |  clients -> server (MP/SC)
-             +-------------------------------+
-             | SDO request ring              |  clients -> server (MP/SC)
-             +-------------------------------+
-             | SDO response ring             |  server -> clients (SP/MR)
-             +-------------------------------+
-```
+![Shared-memory segment layout](images/segment-layout.png)
 
 The descriptor contains queue offsets/strides/depths, payload limits, layout
 edition identifiers, `group_name`, and per-slave layouts
@@ -440,14 +295,7 @@ updates (`preferredPrimaryGroup`).
 
 ### 7.2 Registry layout
 
-```text
-grcm_registry
-  grcm_registry_header
-    magic, version, capacity (16), count, segment_size, owner_pid, write_seq
-  grcm_group_info[16]
-    name[64], key, state (FREE/ACTIVE), segment_size, layout_version,
-    reserved, generation
-```
+![Group registry layout](images/registry-layout.png)
 
 Server writes are protected by a seqlock (`write_seq` odd during update);
 clients snapshot and retry. The registry is created by `start()`, updated as
@@ -455,13 +303,7 @@ groups activate/deactivate, and removed by `close()`.
 
 ### 7.3 Client discovery flow
 
-```text
-client
-  -> grcm_client_list_groups()       # snapshot registry
-  -> grcm_client_open_group(name)    # registry name -> key -> shmat
-  -> grcm_client_get_descriptor()    # parse protobuf
-  -> PDO/SDO calls on that segment
-```
+![Client discovery flow](images/client-discovery.png)
 
 `grcm_client_open()` remains for legacy single-group clients: it attaches to
 the primary fixed key. A group recreated by live update gets a bumped registry
@@ -551,18 +393,7 @@ slave1          = ...
 
 ### 9.3 Configuration flow
 
-```text
-gcm4dr.ini (mandatory)
-   +-- [global] strict_slave_mode ---------------> identity policy
-   +-- [global] device_config -------------------+
-   +-- [ipc] depths/limits ----------------------> GCMServerRWMemConfig per group
-   +-- [sdo] pacing/timeouts --------------------> ECAdapter::Config
-   '-- [esi] (reserved) -------------------------> ignored
-
-devices.ini
-   +-- [device-<name>] enable/strict_complete ---> group readiness
-   '-- slaveN = vendor|product|revision|count ---> identity + completeness
-```
+![Configuration flow](images/configuration-flow.png)
 
 ---
 
@@ -683,46 +514,19 @@ mode is possible via `AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN`.
 
 ### 15.1 PDO input (slave -> client)
 
-```text
-EtherCAT frame -> ESC copies inputs -> SOEM receive -> process image
-  -> PDO thread copies group slices -> compact group image
-  -> GCMServerRWMem.publishPdo -> input ring seqlock
-  -> client grcm_client_pdo_next/latest
-```
+![PDO input flow: EC slave to client](images/pdo-input.png)
 
 ### 15.2 PDO output (client -> slave)
 
-```text
-client fills outputs at descriptor offsets -> grcm_client_pdo_write
-  -> output ring (mutex + ring)
-  -> PDO thread applyPdoOutputs -> process image per group
-  -> next ecx_send_processdata -> slaves
-```
+![PDO output flow: client to EC slaves](images/pdo-output.png)
 
 ### 15.3 SDO
 
-```text
-client grcm_client_sdo_push/transfer -> group SDO request ring
-  -> per-group SDO thread -> ecx_SDOread/write
-       cyclic: PDO thread moves mailbox via ecx_mbxhandler
-       fallback: blocking exchange under BusMutex
-  -> SDO response ring -> grcm_client_sdo_next/transfer
-```
+![SDO end-to-end flow](images/sdo-end-to-end.png)
 
 ### 15.4 Device connect / disconnect
 
-```text
-connect:
-  BRD slave-count check detects change
-  -> liveUpdateGroups: pause PDO, re-init/map, validate
-  -> reuse unchanged groups, create new group segments
-  -> SAFE-OP/OP, registry publish, resume PDO
-
-disconnect / link loss:
-  WKC/state unhealthy (3 checks) or topology decrease
-  -> stop PDO/SDO, remove registry entries, close segments
-  -> ecx_close, rescan; reconnect recreates the group
-```
+![Device connect and disconnect flows](images/connect-disconnect.png)
 
 ---
 
