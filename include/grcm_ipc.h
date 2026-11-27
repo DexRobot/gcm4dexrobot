@@ -47,12 +47,33 @@ extern "C" {
 #define GRCM_REGISTRY_MAGIC          0x47435247u
 #define GRCM_IPC_ABI_VERSION         1u
 /* Increment when the slot/queue layout changes. */
-#define GRCM_IPC_DATA_LAYOUT_VERSION 5u
+#define GRCM_IPC_DATA_LAYOUT_VERSION 6u
 
 #define GRCM_MAX_SLAVES              16u
 #define GRCM_MAX_PDO_INPUT_BYTES     1024u
 #define GRCM_MAX_PDO_OUTPUT_BYTES    512u
 #define GRCM_MAX_SDO_DATA_BYTES      256u
+
+/* ---- FoE (Firmware over EtherCAT) -------------------------------------- */
+/*
+ * FoE image data is not carried in this segment. The client creates a
+ * memory-mapped source (memfd or file), fills it, and tells the server where
+ * to read it. Only the request/progress control block lives in the segment.
+ */
+#define GRCM_MAX_FOE_PATH            256u
+#define GRCM_MAX_FOE_FILENAME        64u
+#define GRCM_MAX_FOE_DETAIL          128u
+#define GRCM_MAX_FOE_IMAGE_BYTES     (16u * 1024u * 1024u)
+#define GRCM_FOE_DEFAULT_FILENAME    "firmware.bin"
+
+#define GRCM_FOE_STATE_FREE          0u
+#define GRCM_FOE_STATE_QUEUED        1u
+#define GRCM_FOE_STATE_RUNNING       2u
+#define GRCM_FOE_STATE_DONE          3u
+#define GRCM_FOE_STATE_FAILED        4u
+
+#define GRCM_FOE_SOURCE_MEMFD        0u  /* /proc/<pid>/fd/<n> */
+#define GRCM_FOE_SOURCE_FILE         1u  /* /dev/shm/... */
 
 #define GRCM_MAX_GROUPS              16u
 #define GRCM_MAX_GROUP_NAME          64u
@@ -172,6 +193,46 @@ typedef struct grcm_sdo_response
     uint8_t  data[GRCM_MAX_SDO_DATA_BYTES];
 } grcm_sdo_response;
 
+/*
+ * FoE write request. `source_path` points at a client-created mapping:
+ *   GRCM_FOE_SOURCE_MEMFD: /proc/<client-pid>/fd/<fd> (memfd)
+ *   GRCM_FOE_SOURCE_FILE : /dev/shm/<name>
+ * The server opens the mapping read-only and sends [data_offset,
+ * data_offset + data_length) through ecx_FOEwrite(). `filename` may be empty
+ * to use GRCM_FOE_DEFAULT_FILENAME.
+ */
+typedef struct grcm_foe_request
+{
+    uint16_t slave;
+    uint16_t reserved;
+    uint32_t password;
+    uint32_t timeout_ms;          /* overall transfer budget, 0 = default */
+    uint64_t data_offset;         /* offset inside the mapped source */
+    uint64_t data_length;
+    uint8_t  source_kind;         /* GRCM_FOE_SOURCE_* */
+    uint8_t  reserved2[3];
+    char     filename[GRCM_MAX_FOE_FILENAME];
+    char     source_path[GRCM_MAX_FOE_PATH];
+} grcm_foe_request;
+
+/* Progress/result snapshot; `state` uses GRCM_FOE_STATE_*. */
+typedef struct grcm_foe_progress
+{
+    uint64_t request_sequence;
+    uint64_t bytes_done;
+    uint32_t state;
+    uint32_t percent;             /* 0..100 */
+    int32_t  status;              /* 0 running; 1 ok; <0 error */
+    int32_t  native_code;         /* SOEM result or -errno */
+    uint16_t slave;
+    uint16_t reserved;
+    char     detail[GRCM_MAX_FOE_DETAIL];
+} grcm_foe_progress;
+
+/* Called by grcm_client_foe_wait() whenever percent/state changes. */
+typedef void (*grcm_foe_progress_cb)(const grcm_foe_progress *progress,
+                                     void *user);
+
 typedef struct grcm_client grcm_client_t;
 
 /* Attach to the primary device-group segment using GRCM_IPC_KEY. */
@@ -230,6 +291,75 @@ grcm_result grcm_client_sdo_push(grcm_client_t *client,
 grcm_result grcm_client_sdo_next(grcm_client_t *client, uint64_t *cursor,
                                  grcm_sdo_response *response);
 int32_t     grcm_client_sdo_status(grcm_client_t *client, uint64_t sequence);
+
+/*
+ * FoE firmware write.
+ *
+ * The image is not copied through the segment. grcm_client_foe_write creates a
+ * memfd, maps it, copies `data` into the mapping, and submits a request whose
+ * source_path is /proc/<client-pid>/fd/<fd>. The server maps the same object
+ * read-only and streams it to `slave` with ecx_FOEwrite(). The client keeps
+ * the memfd open until the transfer completes.
+ *
+ * Only one FoE transfer per device group can be active at a time; a second
+ * request returns GRCM_ERR_QUEUE until the first completes. There is no
+ * abort: a client timeout leaves the server transfer running.
+ */
+int         grcm_client_foe_supported(grcm_client_t *client);
+
+/* Low-level asynchronous submit/poll. The caller owns the mmap source and
+ * must keep it alive until the progress state becomes DONE/FAILED. */
+grcm_result grcm_client_foe_push(grcm_client_t *client,
+                                 const grcm_foe_request *request,
+                                 uint64_t *sequence);
+grcm_result grcm_client_foe_poll(grcm_client_t *client, uint64_t sequence,
+                                 grcm_foe_progress *progress);
+grcm_result grcm_client_foe_wait(grcm_client_t *client, uint64_t sequence,
+                                 uint32_t timeout_ms,
+                                 grcm_foe_progress_cb progress_cb, void *user,
+                                 grcm_foe_progress *result);
+
+/*
+ * Convenience wrapper: create the memfd/mapping, submit, wait for completion,
+ * and call progress_cb(0..100) when the percentage changes. `filename` may be
+ * NULL/empty to use GRCM_FOE_DEFAULT_FILENAME. `timeout_ms` is the client wait
+ * budget (0 = 30 s); it does not abort the server-side transfer.
+ */
+grcm_result grcm_client_foe_write(grcm_client_t *client, uint16_t slave,
+                                  uint32_t password, const char *filename,
+                                  const void *data, size_t length,
+                                  uint32_t timeout_ms,
+                                  grcm_foe_progress_cb progress_cb, void *user,
+                                  grcm_foe_progress *result);
+
+/*
+ * Same wait semantics but the caller supplies a complete request (for example
+ * an existing /dev/shm or /tmp mapping) and no memfd is created.
+ */
+grcm_result grcm_client_foe_write_path(grcm_client_t *client,
+                                       const grcm_foe_request *request,
+                                       uint32_t timeout_ms,
+                                       grcm_foe_progress_cb progress_cb,
+                                       void *user, grcm_foe_progress *result);
+
+/*
+ * Export ESI XML generated from the group's runtime IO map.
+ *
+ * grcm_client_export_esi_xml() writes one XML file per unique EC-slave type
+ * (vendor/product/revision) in `directory`, creating the directory if needed.
+ * The files describe the configured input/output slices; they are generated
+ * descriptions, not the vendor's original ESI. `file_count` may be NULL.
+ *
+ * grcm_client_export_slave_esi_xml() returns one generated XML document in a
+ * malloc'ed, NUL-terminated buffer for `slave`. Free it with
+ * grcm_client_free().
+ */
+grcm_result grcm_client_export_esi_xml(grcm_client_t *client,
+                                       const char *directory,
+                                       size_t *file_count);
+grcm_result grcm_client_export_slave_esi_xml(grcm_client_t *client,
+                                             uint16_t slave,
+                                             char **xml, size_t *size);
 
 #ifdef __cplusplus
 }

@@ -37,6 +37,7 @@
 #include "DeviceManifest.hxx"
 #include "GrcmIpcConfig.hxx"
 #include "GrcmRegistry.hxx"
+#include "grcm_ipc.h"
 #include "IConnAdapter.hxx"
 #include "ConnInterfaceContainer.hxx"
 
@@ -128,6 +129,26 @@ private:
     void stopGroupSdo(GroupRuntime &group);
     void serviceSdoMailbox(std::chrono::steady_clock::time_point cycleEnd);
     [[nodiscard]] bool cyclicMailboxActive() const noexcept;
+
+    // FoE runs on the per-group mailbox worker (the same thread as SDO) so
+    // there is only one mailbox client per group. The PDO thread keeps
+    // driving the cyclic mailbox handler. Transfers are serialized globally
+    // because SOEM exposes a single FOEhook per context.
+    bool processFoeRequest(GroupRuntime &group,
+                           const grcm_foe_request &request,
+                           uint64_t sequence);
+    static int foeHookTrampoline(uint16_t slave, int packetnumber,
+                                 int datasize);
+    int onFoeProgress(uint16_t slave, int packetnumber, int datasize);
+
+    struct FoeTransfer
+    {
+        GCMServerRWMem *rw = nullptr;
+        uint64_t        sequence = 0;
+        uint64_t        totalBytes = 0;
+        uint16_t        slave = 0;
+        uint32_t        percent = 0;
+    };
 
 public:
     ECAdapter() = delete;
@@ -258,6 +279,11 @@ private:
     std::vector<std::unique_ptr<GroupRuntime>> groups;
     std::unique_ptr<GrcmRegistry>              registry;
 
+    // FoE is global to the SOEM context (one FOEhook), so only one transfer
+    // runs at a time even when several groups are active.
+    std::mutex  foeMtx;
+    FoeTransfer activeFoe;
+
     // Keeps the legacy fixed key on the same group across live updates.
     std::string preferredPrimaryGroup;
 
@@ -274,6 +300,12 @@ private:
     // True when at least one slave was switched to SOEM's cyclic mailbox
     // transport; the PDO thread then drives ecx_mbxhandler().
     std::atomic<bool> sdoCyclicActive{false};
+
+    // SOEM creates the per-group mailbox-queue mutexes in ecx_init_context()
+    // (called by ecx_config_init) and destroys them in ecx_close(). Track
+    // whether they exist for the current ecx_init() so a close after an empty
+    // scan cannot destroy stale, already-freed mutexes.
+    bool busQueuesInitialized{false};
 };
 
 }

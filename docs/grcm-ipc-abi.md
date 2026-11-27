@@ -1,6 +1,6 @@
 # GRCM IPC Public ABI
 
-**Version:** ABI 1, data layout 5
+**Version:** ABI 1, data layout 6
 **Audience:** third-party client applications (C, C++, Python, Java, …)
 
 This document defines the language-neutral contract for the shared-memory IPC
@@ -107,7 +107,7 @@ retry until `descriptor_length > 0` (and `<= 4096`).
 
 At `descriptor_offset` (32) there is a serialized protobuf message
 `dexrobot.ipc.SegmentDescriptor` (see `proto/gcm_ipc.proto`, installed as
-`/usr/local/dexrobot/proto/gcm_ipc.proto`).
+`/usr/share/dexrobot/proto/gcm_ipc.proto`).
 
 Important fields:
 
@@ -257,6 +257,38 @@ send.
 | 38 | 2 | `data_length` |
 | 40 | 256 | `data[]` |
 
+### 4.5 FoE control (out-of-band image data)
+
+FoE writes firmware to one EC slave. The image is **not** copied through the
+segment: the client creates a memory-mapped source and the server maps it
+read-only.
+
+- Preferred source: a Linux `memfd`, addressed as
+  `/proc/<client-pid>/fd/<fd>` (`GRCM_FOE_SOURCE_MEMFD`).
+- Alternative source: a POSIX shared-memory object under `/dev/shm/`
+  (`GRCM_FOE_SOURCE_FILE`). `/tmp` is intentionally not accepted because the
+  installed service runs with `PrivateTmp=yes`.
+
+`grcm_foe_request` carries `slave`, `password`, `filename`, `data_offset`,
+`data_length`, `source_kind` and `source_path`. `grcm_foe_progress` reports the
+request sequence, state (`FREE`, `QUEUED`, `RUNNING`, `DONE`, `FAILED`),
+percent, bytes done, a status/native code and a short detail string.
+
+Rules:
+
+- Exactly one FoE request per device group may be queued or running. A second
+  request returns `GRCM_ERR_QUEUE`.
+- The server rejects images larger than `GRCM_MAX_FOE_IMAGE_BYTES` (16 MiB).
+- FoE requires the cyclic mailbox transport (`[sdo] cyclic_mailbox=1`, the
+  default); the PDO thread keeps driving process data while the transfer runs.
+- There is no abort operation. A client timeout stops waiting but does not
+  cancel the server-side transfer.
+- The progress callback is advisory; poll `grcm_client_foe_poll()` or wait with
+  `grcm_client_foe_wait()` for the terminal state.
+
+The segment's `SegmentDescriptor` advertises `foe_supported` and
+`foe_max_image_bytes`; the segment data layout version for this ABI is 6.
+
 ---
 
 ## 5. Ring algorithms
@@ -326,9 +358,9 @@ requests the server processes one request at a time and marks it complete.
 
 ## 6. C ABI library
 
-Installed header: `/usr/local/dexrobot/include/grcm_ipc.h`
-Installed library: `/usr/local/dexrobot/lib/libgrcm_ipc_client.so`
-pkg-config: `/usr/local/dexrobot/lib/pkgconfig/grcm_ipc_client.pc`
+Installed header: `/usr/include/dexrobot/grcm_ipc.h`
+Installed library: `/usr/lib/dexrobot/libgrcm_ipc_client.so`
+pkg-config: `/usr/lib/pkgconfig/grcm_ipc_client.pc`
 
 Example:
 
@@ -388,6 +420,64 @@ the mailbox through the PDO thread, so one request may span several PDO cycles;
 use a client timeout of at least 50 ms (100 ms recommended). Segmented objects
 up to `GRCM_MAX_SDO_DATA_BYTES` are supported and are sliced across cycles.
 
+### FoE write
+
+```c
+/* One line per percent change. */
+static void on_progress(const grcm_foe_progress *p, void *user)
+{
+    (void)user;
+    if (p->state == GRCM_FOE_STATE_RUNNING)
+        printf("firmware %u%%\n", p->percent);
+}
+
+uint8_t *image = /* firmware bytes */;
+size_t image_size = /* ... */;
+grcm_foe_progress foe_result = {0};
+
+if (grcm_client_foe_write(client, 1, 0xDE021E, "firmware.bin",
+                          image, image_size, 30000,
+                          on_progress, NULL, &foe_result) != GRCM_OK)
+{
+    fprintf(stderr, "FoE failed: %s (native=%d)\n",
+            foe_result.detail, foe_result.native_code);
+}
+```
+
+`grcm_client_foe_write()` creates a memfd, maps it, copies the image, and
+submits a request whose source is `/proc/<client-pid>/fd/<fd>`. The server
+maps the same object read-only. For a caller-owned `/dev/shm` mapping use
+`grcm_client_foe_write_path()` with a filled `grcm_foe_request`; for explicit
+submit/poll control use `grcm_client_foe_push()`, `grcm_client_foe_poll()` and
+`grcm_client_foe_wait()`.
+
+### ESI XML from the IO map
+
+```c
+/* Writes one XML file per unique EC-slave type in the group. */
+size_t files = 0;
+if (grcm_client_export_esi_xml(client, "/tmp/esi-export", &files) != GRCM_OK)
+{
+    /* failed */
+}
+
+/* One slave's XML as a malloc'ed, NUL-terminated string. */
+char *xml = NULL;
+size_t size = 0;
+if (grcm_client_export_slave_esi_xml(client, 1, &xml, &size) == GRCM_OK)
+{
+    fwrite(xml, 1, size, stdout);
+    grcm_client_free(xml);
+}
+```
+
+The exporter uses the runtime `SegmentDescriptor` (slave identity plus
+input/output offsets and lengths) and synthesizes `<Sm>`, `<RxPdo>` and
+`<TxPdo>` entries. It does **not** recover the vendor's original ESI; the
+generated file is explicitly marked as an IO-map description. Deduplication is
+by vendor/product/revision, and the largest observed slices are used for
+instances of the same type.
+
 The library handles all ring algorithms and the process-shared mutex; using it
 is strongly recommended over reimplementing the memory model.
 
@@ -396,26 +486,34 @@ is strongly recommended over reimplementing the memory model.
 ## 7. Install layout
 
 ```
-/usr/local/dexrobot/
-  bin/gcm4dexrobot
-  bin/GRCMShmInfo
-  doc/grcm-ipc-abi.md
-  include/grcm_ipc.h
-  lib/libgrcm_ipc_client.so*
-  lib/pkgconfig/grcm_ipc_client.pc
-  proto/gcm_ipc.proto
-  systemd/gcm4dexrobot.service
+/usr/bin/gcm4dexrobot
+/usr/bin/GRCMShmInfo
+/usr/bin/gcm4dr-config-gui          # optional Qt tool
+/usr/bin/gcm-cli-console-gui        # optional Qt tool
+/usr/include/dexrobot/grcm_ipc.h
+/usr/lib/dexrobot/libgrcm_ipc_client.so*
+/usr/lib/pkgconfig/grcm_ipc_client.pc
+/usr/share/doc/dexrobot/grcm-ipc-abi.md
+/usr/share/dexrobot/proto/gcm_ipc.proto
+/usr/share/dexrobot/systemd/gcm4dexrobot.service
 /etc/systemd/system/gcm4dexrobot.service
 /etc/dexrobot/gcm4dr.ini        # server-side sizing; clients do not need it
 /etc/dexrobot/gcm4dr.ini.example
 ```
+
+`/usr/lib/dexrobot` is not in the default dynamic-loader path; add it to
+`/etc/ld.so.conf.d/` (then run `ldconfig`) or link clients with an rpath.
 
 ---
 
 ## 8. Versioning
 
 - `abi_version` in the prefix covers the prefix layout.
-- `data_layout_version` covers slot/queue layout.
+- `data_layout_version` covers slot/queue layout and the FoE control block.
+  The current value is **6**.
+- `SegmentDescriptor.foe_supported` / `foe_max_image_bytes` tell clients
+  whether FoE writes are available; `grcm_client_foe_supported()` is the
+  convenient check.
 - The protobuf package is versioned by the installed `.proto`; unknown fields
   are preserved per protobuf rules.
 - Clients must refuse unknown versions rather than misinterpret data.
@@ -424,3 +522,9 @@ is strongly recommended over reimplementing the memory model.
 
 Authorization is a separate protocol-layer concern; the segment itself is
 currently mode `0666`. Do not treat possession of the key as authorization.
+
+For FoE, the server validates the source path and only accepts a memfd path
+under `/proc/<pid>/fd/` or a POSIX shm object under `/dev/shm/`. It maps the
+source read-only, checks the requested range against the file size, and does
+not write to client memory. Any client that can already write the group
+segment can request a firmware write, so treat segment access as privileged.

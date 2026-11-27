@@ -159,7 +159,13 @@ Every allocation belongs to the group runtime
   closes the interface;
 - a link loss or unhealthy device chain stops PDO/SDO, removes registry
   entries, closes all group segments (which removes the System V segments),
-  and rescans;
+  and rescans; it first reports `EtherCAT device down: process data
+  unhealthy (WKC x/y) ...` on stderr/journal, including non-OPERATIONAL
+  slaves and AL status codes;
+- successful activation or recovery reports `EtherCAT network operational:
+  N device group(s) active.`;
+- use SIGTERM/SIGINT for a clean stop. SIGKILL bypasses cleanup and leaves
+  segments for the next start to reclaim;
 - a crashed server leaves segments behind, but the next start reclaims stale
   ones via the owner PID checks in `GCMServerRWMem` and `GrcmRegistry`;
 - additionally, `GCMServerRWMem::reclaimStaleSegments()` sweeps

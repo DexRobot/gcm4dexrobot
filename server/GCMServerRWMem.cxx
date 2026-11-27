@@ -22,6 +22,7 @@
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <thread>
 #include <unistd.h>
 
 namespace DexRobot
@@ -182,6 +183,9 @@ GCMServerRWMem::LayoutDescription GCMServerRWMem::describe() const
         description.pdoLayoutVersion  = header_->pdoLayoutVersion;
         description.sdoLayoutVersion  = header_->sdoLayoutVersion;
         description.slaveGroupEdition = header_->slaveGroupEdition;
+
+        description.foeSupported     = header_->foeSupported != 0;
+        description.foeMaxImageBytes = header_->foeMaxImageBytes;
     }
     else
     {
@@ -189,6 +193,8 @@ GCMServerRWMem::LayoutDescription GCMServerRWMem::describe() const
         description.pdoLayoutVersion  = config_.pdoLayoutVersion;
         description.sdoLayoutVersion  = config_.sdoLayoutVersion;
         description.slaveGroupEdition = config_.slaveGroupEdition;
+        description.foeSupported      = true;
+        description.foeMaxImageBytes  = GRCM_MAX_FOE_IMAGE_BYTES;
 
         size_t offset = headerOffset() + sizeof(SharedHeader);
         offset = alignUp(offset, alignof(PdoFrame));
@@ -395,6 +401,16 @@ bool GCMServerRWMem::initialize(PublicPrefix *prefix, SharedHeader *header,
     header->sdoHead            = 0;
     header->sdoTail            = 0;
 
+    header->foeSupported     = 1;
+    header->foeMaxImageBytes = GRCM_MAX_FOE_IMAGE_BYTES;
+    header->foeRequestSeq    = 0;
+    header->foeActiveSeq     = 0;
+    header->foeState         = GRCM_FOE_STATE_FREE;
+    header->foeReserved      = 0;
+    header->foeProgressSeq   = 0;
+    header->foeRequest       = FoeRequest{};
+    header->foeProgress      = FoeProgress{};
+
     size_t offset = headerOffset() + sizeof(SharedHeader);
 
     offset = alignUp(offset, alignof(PdoFrame));
@@ -415,6 +431,8 @@ bool GCMServerRWMem::initialize(PublicPrefix *prefix, SharedHeader *header,
     if (!initProcessSharedMutex(&header->pdoOutputMutex))
         return false;
     if (!initProcessSharedMutex(&header->sdoMutex))
+        return false;
+    if (!initProcessSharedMutex(&header->foeMutex))
         return false;
 
     std::atomic_thread_fence(std::memory_order_release);
@@ -459,7 +477,9 @@ bool GCMServerRWMem::validateOwner(const PublicPrefix *prefix,
            && header->slaveGroupEdition == config_.slaveGroupEdition
            && header->maxPdoInputBytes == config_.pdoInputBytes
            && header->maxPdoOutputBytes == config_.pdoOutputBytes
-           && header->maxSdoDataBytes == config_.sdoDataBytes;
+           && header->maxSdoDataBytes == config_.sdoDataBytes
+           && header->foeSupported == 1
+           && header->foeMaxImageBytes == GRCM_MAX_FOE_IMAGE_BYTES;
 }
 
 bool GCMServerRWMem::validateClient(const PublicPrefix *prefix,
@@ -496,7 +516,9 @@ bool GCMServerRWMem::validateClient(const PublicPrefix *prefix,
     if (header->magic != MAGIC
         || header->version != LAYOUT_VERSION
         || header->headerSize != sizeof(SharedHeader)
-        || header->totalSize != total)
+        || header->totalSize != total
+        || header->foeSupported != 1
+        || header->foeMaxImageBytes != GRCM_MAX_FOE_IMAGE_BYTES)
     {
         return false;
     }
@@ -1150,6 +1172,227 @@ size_t GCMServerRWMem::sdoPending() const
     const uint64_t tail =
         std::atomic_ref<uint64_t>(header_->sdoTail).load(std::memory_order_acquire);
     return tail >= head ? 0 : static_cast<size_t>(head - tail);
+}
+
+bool GCMServerRWMem::foeSupported() const
+{
+    return header_ != nullptr && header_->foeSupported != 0;
+}
+
+uint32_t GCMServerRWMem::foeMaxImageBytes() const
+{
+    return header_ != nullptr ? header_->foeMaxImageBytes : 0;
+}
+
+bool GCMServerRWMem::foeBusy() const
+{
+    if (header_ == nullptr)
+        return false;
+
+    if (!lockRobust(&header_->foeMutex))
+        return true;
+
+    const bool busy = header_->foeState == GRCM_FOE_STATE_QUEUED
+                      || header_->foeState == GRCM_FOE_STATE_RUNNING;
+    pthread_mutex_unlock(&header_->foeMutex);
+    return busy;
+}
+
+bool GCMServerRWMem::pushFoe(const FoeRequest &request, uint64_t *sequence)
+{
+    if (header_ == nullptr || !foeSupported())
+        return false;
+
+    if (request.data_length == 0
+        || request.data_length > header_->foeMaxImageBytes
+        || request.data_offset > header_->foeMaxImageBytes
+        || request.data_offset + request.data_length > header_->foeMaxImageBytes
+        || request.source_kind > GRCM_FOE_SOURCE_FILE
+        || std::memchr(request.source_path, '\0', sizeof(request.source_path))
+               == nullptr
+        || request.source_path[0] == '\0'
+        || std::memchr(request.filename, '\0', sizeof(request.filename)) == nullptr)
+    {
+        return false;
+    }
+
+    if (!lockRobust(&header_->foeMutex))
+        return false;
+
+    if (header_->foeState == GRCM_FOE_STATE_QUEUED
+        || header_->foeState == GRCM_FOE_STATE_RUNNING)
+    {
+        pthread_mutex_unlock(&header_->foeMutex);
+        return false;
+    }
+
+    if (++header_->foeRequestSeq == 0)
+        ++header_->foeRequestSeq;   // skip the 0 sentinel
+    header_->foeActiveSeq = header_->foeRequestSeq;
+    header_->foeRequest = request;
+
+    // Invalidate the progress snapshot, write it, then publish it.
+    const uint64_t seq =
+        std::atomic_ref<uint64_t>(header_->foeProgressSeq)
+            .load(std::memory_order_relaxed);
+    std::atomic_ref<uint64_t>(header_->foeProgressSeq)
+        .store(seq + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+
+    header_->foeProgress = FoeProgress{};
+    header_->foeProgress.request_sequence = header_->foeActiveSeq;
+    header_->foeProgress.slave = request.slave;
+    header_->foeProgress.state = GRCM_FOE_STATE_QUEUED;
+
+    std::atomic_thread_fence(std::memory_order_release);
+    std::atomic_ref<uint64_t>(header_->foeProgressSeq)
+        .store(seq + 2, std::memory_order_release);
+
+    header_->foeState = GRCM_FOE_STATE_QUEUED;
+    const uint64_t active = header_->foeActiveSeq;
+    pthread_mutex_unlock(&header_->foeMutex);
+
+    if (sequence != nullptr)
+        *sequence = active;
+    return true;
+}
+
+bool GCMServerRWMem::peekFoe(FoeRequest &request, uint64_t &sequence) const
+{
+    if (header_ == nullptr || !foeSupported())
+        return false;
+
+    if (!lockRobust(&header_->foeMutex))
+        return false;
+
+    if (header_->foeState != GRCM_FOE_STATE_QUEUED)
+    {
+        pthread_mutex_unlock(&header_->foeMutex);
+        return false;
+    }
+
+    request = header_->foeRequest;
+    sequence = header_->foeActiveSeq;
+    header_->foeState = GRCM_FOE_STATE_RUNNING;
+    pthread_mutex_unlock(&header_->foeMutex);
+    return true;
+}
+
+bool GCMServerRWMem::publishFoeProgress(const uint64_t sequence,
+                                        const uint32_t percent,
+                                        const uint64_t bytesDone)
+{
+    if (header_ == nullptr || sequence == 0
+        || sequence != header_->foeActiveSeq)
+    {
+        return false;
+    }
+
+    const uint64_t snap =
+        std::atomic_ref<uint64_t>(header_->foeProgressSeq)
+            .load(std::memory_order_relaxed);
+
+    std::atomic_ref<uint64_t>(header_->foeProgressSeq)
+        .store(snap + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+
+    header_->foeProgress.request_sequence = sequence;
+    header_->foeProgress.state = GRCM_FOE_STATE_RUNNING;
+    header_->foeProgress.percent = percent > 100 ? 100 : percent;
+    header_->foeProgress.bytes_done = bytesDone;
+    header_->foeProgress.status = 0;
+    header_->foeProgress.native_code = 0;
+    header_->foeProgress.slave = header_->foeRequest.slave;
+    std::snprintf(header_->foeProgress.detail,
+                  sizeof(header_->foeProgress.detail), "running");
+
+    std::atomic_thread_fence(std::memory_order_release);
+    std::atomic_ref<uint64_t>(header_->foeProgressSeq)
+        .store(snap + 2, std::memory_order_release);
+    return true;
+}
+
+bool GCMServerRWMem::completeFoe(const uint64_t sequence, const uint32_t state,
+                                 const int32_t status, const int32_t nativeCode,
+                                 const std::string &detail)
+{
+    if (header_ == nullptr || sequence == 0
+        || (state != GRCM_FOE_STATE_DONE && state != GRCM_FOE_STATE_FAILED))
+    {
+        return false;
+    }
+
+    if (!lockRobust(&header_->foeMutex))
+        return false;
+
+    if (sequence != header_->foeActiveSeq)
+    {
+        pthread_mutex_unlock(&header_->foeMutex);
+        return false;
+    }
+
+    const uint64_t snap =
+        std::atomic_ref<uint64_t>(header_->foeProgressSeq)
+            .load(std::memory_order_relaxed);
+    std::atomic_ref<uint64_t>(header_->foeProgressSeq)
+        .store(snap + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+
+    header_->foeProgress.request_sequence = sequence;
+    header_->foeProgress.state = state;
+    header_->foeProgress.percent =
+        state == GRCM_FOE_STATE_DONE ? 100 : header_->foeProgress.percent;
+    header_->foeProgress.bytes_done =
+        state == GRCM_FOE_STATE_DONE ? header_->foeRequest.data_length
+                                     : header_->foeProgress.bytes_done;
+    header_->foeProgress.status = status;
+    header_->foeProgress.native_code = nativeCode;
+    header_->foeProgress.slave = header_->foeRequest.slave;
+    std::snprintf(header_->foeProgress.detail,
+                  sizeof(header_->foeProgress.detail), "%s",
+                  detail.empty() ? (state == GRCM_FOE_STATE_DONE ? "ok"
+                                                                  : "failed")
+                                 : detail.c_str());
+
+    std::atomic_thread_fence(std::memory_order_release);
+    std::atomic_ref<uint64_t>(header_->foeProgressSeq)
+        .store(snap + 2, std::memory_order_release);
+
+    header_->foeState = state;
+    pthread_mutex_unlock(&header_->foeMutex);
+    return true;
+}
+
+bool GCMServerRWMem::readFoeProgress(const uint64_t sequence,
+                                     FoeProgress &out) const
+{
+    if (header_ == nullptr || sequence == 0)
+        return false;
+
+    for (int attempt = 0; attempt < 16; ++attempt)
+    {
+        const uint64_t before =
+            std::atomic_ref<uint64_t>(header_->foeProgressSeq)
+                .load(std::memory_order_acquire);
+
+        if ((before & 1u) != 0)
+        {
+            std::this_thread::yield();
+            continue;
+        }
+
+        std::memcpy(&out, &header_->foeProgress, sizeof(FoeProgress));
+        std::atomic_thread_fence(std::memory_order_acquire);
+
+        const uint64_t after =
+            std::atomic_ref<uint64_t>(header_->foeProgressSeq)
+                .load(std::memory_order_acquire);
+
+        if (before == after && out.request_sequence == sequence)
+            return true;
+    }
+
+    return false;
 }
 
 } // namespace DexRobot

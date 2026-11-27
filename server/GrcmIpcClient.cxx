@@ -15,15 +15,32 @@
 #include "grcm_ipc.h"
 
 #include "GCMServerRWMem.hxx"
+#include "GrcmEsiExport.hxx"
 
+#include <fcntl.h>
 #include <sys/ipc.h>
+#include <sys/mman.h>
 #include <sys/shm.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
+#if defined(__linux__)
+#include <linux/memfd.h>
+#include <sys/syscall.h>
+#ifndef MFD_CLOEXEC
+#define MFD_CLOEXEC 0x0001U
+#endif
+#endif
+
+#include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -145,6 +162,107 @@ grcm_result snapshotRegistry(grcm_registry &snapshot)
     ::shmdt(base);
     return result;
 }
+
+constexpr uint32_t kDefaultFoeTimeoutMs = 30000;
+constexpr uint32_t kFoePollIntervalMs = 2;
+
+grcm_result waitFoe(grcm_client_t *client, uint64_t sequence,
+                    uint32_t timeout_ms, grcm_foe_progress_cb progress_cb,
+                    void *user, grcm_foe_progress *result)
+{
+    if (timeout_ms == 0)
+        timeout_ms = kDefaultFoeTimeoutMs;
+
+    const auto deadline = std::chrono::steady_clock::now()
+                          + std::chrono::milliseconds(timeout_ms);
+
+    grcm_foe_progress last{};
+    bool haveLast = false;
+
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+        grcm_foe_progress progress{};
+        if (client->shm->readFoeProgress(sequence, progress))
+        {
+            const bool changed = !haveLast
+                                 || progress.percent != last.percent
+                                 || progress.state != last.state;
+            last = progress;
+            haveLast = true;
+
+            if (changed && progress_cb != nullptr)
+                progress_cb(&progress, user);
+
+            if (progress.state == GRCM_FOE_STATE_DONE)
+            {
+                if (result != nullptr)
+                    *result = progress;
+                return progress.status > 0 ? GRCM_OK : GRCM_ERR_INTERNAL;
+            }
+
+            if (progress.state == GRCM_FOE_STATE_FAILED)
+            {
+                if (result != nullptr)
+                    *result = progress;
+                return GRCM_ERR_INTERNAL;
+            }
+        }
+
+        std::this_thread::sleep_for(
+            std::chrono::milliseconds(kFoePollIntervalMs));
+    }
+
+    if (result != nullptr)
+    {
+        if (haveLast)
+            *result = last;
+        else
+            *result = grcm_foe_progress{};
+        result->request_sequence = sequence;
+    }
+
+    return GRCM_ERR_TIMEOUT;
+}
+
+#if defined(__linux__)
+int createFoeMemfd(const void *data, size_t length, std::string &path)
+{
+    if (data == nullptr || length == 0 || length > GRCM_MAX_FOE_IMAGE_BYTES)
+        return -1;
+
+#ifdef SYS_memfd_create
+    const int fd = static_cast<int>(
+        ::syscall(SYS_memfd_create, "grcm-foe", MFD_CLOEXEC));
+#else
+    errno = ENOSYS;
+    const int fd = -1;
+#endif
+    if (fd < 0)
+        return -1;
+
+    if (::ftruncate(fd, static_cast<off_t>(length)) != 0)
+    {
+        ::close(fd);
+        return -1;
+    }
+
+    void *map = ::mmap(nullptr, length, PROT_READ | PROT_WRITE, MAP_SHARED,
+                       fd, 0);
+    if (map == MAP_FAILED)
+    {
+        ::close(fd);
+        return -1;
+    }
+
+    std::memcpy(map, data, length);
+    (void)::msync(map, length, MS_SYNC);
+    ::munmap(map, length);
+
+    path = "/proc/" + std::to_string(::getpid()) + "/fd/"
+           + std::to_string(fd);
+    return fd;
+}
+#endif
 
 } // namespace
 
@@ -406,6 +524,199 @@ int32_t grcm_client_sdo_status(grcm_client_t *client, uint64_t sequence)
         return -1;
 
     return client->shm->sdoStatus(sequence);
+}
+
+int grcm_client_foe_supported(grcm_client_t *client)
+{
+    return client != nullptr && client->shm->foeSupported() ? 1 : 0;
+}
+
+grcm_result grcm_client_foe_push(grcm_client_t *client,
+                                 const grcm_foe_request *request,
+                                 uint64_t *sequence)
+{
+    if (client == nullptr || request == nullptr)
+        return GRCM_ERR_INVALID;
+
+    if (!client->shm->foeSupported())
+        return GRCM_ERR_NOT_READY;
+
+    if (!client->shm->pushFoe(*request, sequence))
+        return GRCM_ERR_QUEUE;
+
+    return GRCM_OK;
+}
+
+grcm_result grcm_client_foe_poll(grcm_client_t *client, uint64_t sequence,
+                                 grcm_foe_progress *progress)
+{
+    if (client == nullptr || progress == nullptr)
+        return GRCM_ERR_INVALID;
+
+    grcm_foe_progress snapshot{};
+    if (!client->shm->readFoeProgress(sequence, snapshot))
+        return GRCM_NO_DATA;
+
+    *progress = snapshot;
+    return GRCM_OK;
+}
+
+grcm_result grcm_client_foe_wait(grcm_client_t *client, uint64_t sequence,
+                                 uint32_t timeout_ms,
+                                 grcm_foe_progress_cb progress_cb, void *user,
+                                 grcm_foe_progress *result)
+{
+    if (client == nullptr || sequence == 0)
+        return GRCM_ERR_INVALID;
+
+    return waitFoe(client, sequence, timeout_ms, progress_cb, user, result);
+}
+
+grcm_result grcm_client_foe_write_path(grcm_client_t *client,
+                                       const grcm_foe_request *request,
+                                       uint32_t timeout_ms,
+                                       grcm_foe_progress_cb progress_cb,
+                                       void *user, grcm_foe_progress *result)
+{
+    if (client == nullptr || request == nullptr)
+        return GRCM_ERR_INVALID;
+
+    uint64_t sequence = 0;
+    const grcm_result pushed = grcm_client_foe_push(client, request, &sequence);
+    if (pushed != GRCM_OK)
+        return pushed;
+
+    const uint32_t waitMs = timeout_ms != 0 ? timeout_ms : request->timeout_ms;
+    return waitFoe(client, sequence, waitMs, progress_cb, user, result);
+}
+
+grcm_result grcm_client_export_esi_xml(grcm_client_t *client,
+                                       const char *directory,
+                                       size_t *file_count)
+{
+    if (client == nullptr || directory == nullptr || directory[0] == '\0')
+        return GRCM_ERR_INVALID;
+
+    std::vector<uint8_t> descriptor;
+    if (!client->shm->readDescriptor(descriptor))
+        return GRCM_ERR_NOT_READY;
+
+    DexRobot::GrcmEsiMap map;
+    std::string error;
+    if (!DexRobot::parseGrcmSegmentMap(descriptor.data(), descriptor.size(),
+                                       map, error))
+    {
+        return GRCM_ERR_PROTOCOL;
+    }
+
+    size_t count = 0;
+    if (!DexRobot::writeGrcmEsiXmlFiles(map, directory, count, error))
+        return GRCM_ERR_INTERNAL;
+
+    if (file_count != nullptr)
+        *file_count = count;
+    return GRCM_OK;
+}
+
+grcm_result grcm_client_export_slave_esi_xml(grcm_client_t *client,
+                                             uint16_t slave, char **xml,
+                                             size_t *size)
+{
+    if (client == nullptr || xml == nullptr || size == nullptr)
+        return GRCM_ERR_INVALID;
+
+    *xml = nullptr;
+    *size = 0;
+
+    std::vector<uint8_t> descriptor;
+    if (!client->shm->readDescriptor(descriptor))
+        return GRCM_ERR_NOT_READY;
+
+    DexRobot::GrcmEsiMap map;
+    std::string parseError;
+    if (!DexRobot::parseGrcmSegmentMap(descriptor.data(), descriptor.size(),
+                                       map, parseError))
+    {
+        return GRCM_ERR_PROTOCOL;
+    }
+
+    const auto it = std::find_if(
+        map.slaves.begin(), map.slaves.end(),
+        [slave](const DexRobot::GrcmEsiSlave &entry)
+        {
+            return entry.slave == slave;
+        });
+    if (it == map.slaves.end())
+        return GRCM_ERR_INVALID;
+
+    std::string document;
+    std::string renderError;
+    if (!DexRobot::renderGrcmEsiXml(*it, map, document, renderError))
+        return GRCM_ERR_INTERNAL;
+
+    auto *buffer = static_cast<char *>(std::malloc(document.size() + 1));
+    if (buffer == nullptr)
+        return GRCM_ERR_INTERNAL;
+
+    std::memcpy(buffer, document.data(), document.size());
+    buffer[document.size()] = '\0';
+    *xml = buffer;
+    *size = document.size();
+    return GRCM_OK;
+}
+
+grcm_result grcm_client_foe_write(grcm_client_t *client, uint16_t slave,
+                                  uint32_t password, const char *filename,
+                                  const void *data, size_t length,
+                                  uint32_t timeout_ms,
+                                  grcm_foe_progress_cb progress_cb, void *user,
+                                  grcm_foe_progress *result)
+{
+    if (client == nullptr || data == nullptr || length == 0
+        || length > GRCM_MAX_FOE_IMAGE_BYTES)
+    {
+        return GRCM_ERR_INVALID;
+    }
+
+    if (!client->shm->foeSupported())
+        return GRCM_ERR_NOT_READY;
+
+#if defined(__linux__)
+    std::string sourcePath;
+    const int fd = createFoeMemfd(data, length, sourcePath);
+    if (fd < 0)
+        return GRCM_ERR_INTERNAL;
+
+    grcm_foe_request request{};
+    request.slave = slave;
+    request.password = password;
+    request.timeout_ms = timeout_ms != 0 ? timeout_ms : kDefaultFoeTimeoutMs;
+    request.data_offset = 0;
+    request.data_length = length;
+    request.source_kind = GRCM_FOE_SOURCE_MEMFD;
+    std::snprintf(request.source_path, sizeof(request.source_path), "%s",
+                  sourcePath.c_str());
+
+    const char *name = filename;
+    if (name == nullptr || name[0] == '\0')
+        name = GRCM_FOE_DEFAULT_FILENAME;
+    std::snprintf(request.filename, sizeof(request.filename), "%s", name);
+
+    const grcm_result rc =
+        grcm_client_foe_write_path(client, &request, timeout_ms, progress_cb,
+                                   user, result);
+    ::close(fd);
+    return rc;
+#else
+    (void)slave;
+    (void)password;
+    (void)filename;
+    (void)timeout_ms;
+    (void)progress_cb;
+    (void)user;
+    (void)result;
+    return GRCM_ERR_INTERNAL;
+#endif
 }
 
 } // extern "C"

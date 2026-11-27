@@ -122,7 +122,7 @@ shared group registry.
 | main | `GCMServerMain` | CLI, capability check, interface probe, `start()`, `listen(true)`, signal loop, `close()` |
 | supervisor | `ECAdapter::supervisorProc` | sole owner of bus reconfiguration: scan, validate, map, OP/SAFE-OP, group creation/destruction, live update, health monitoring |
 | PDO | `ECAdapter::pdoSyncProc` | one EtherCAT cycle: apply outputs, send/receive process data, pace cyclic mailboxes, publish per-group frames, DC trim |
-| SDO (one per group) | `ECAdapter::sdoProc` | consumes that group's SDO request ring, executes CoE transfers through the PDO-driven mailbox, publishes responses |
+| SDO/FoE (one per group) | `ECAdapter::sdoProc` | consumes that group's SDO and FoE requests, executes CoE/FoE transfers through the PDO-driven mailbox, publishes responses/progress |
 | signal handler | `GCMServerMain` | sets `volatile sig_atomic_t`; no locks/allocation |
 
 ![Process and thread model](images/thread-model.png)
@@ -133,9 +133,10 @@ Important invariants:
   `ecx_writestate`, `ecx_close`, and group create/destroy.
 - The PDO thread is the only thread issuing cyclic process data and the only
   thread driving `ecx_mbxhandler` in cyclic-mailbox mode.
-- SDO threads never touch the port in cyclic mode; they only wait on a
+- SDO/FoE threads never touch the port in cyclic mode; they only wait on a
   mailbox queue. The `BusMutex` (priority-inheritance) exists for the blocking
-  SDO fallback.
+  SDO fallback. FoE requires the cyclic transport so a long firmware write
+  cannot stall PDO.
 - The supervisor stops/joins PDO and SDO threads before modifying group
   resources.
 
@@ -229,7 +230,36 @@ Cyclic mode is the normal path: the mailbox is moved in bounded steps
 (one datagram per cycle by default, guarded before the next PDO send), so SDO
 cannot delay PDO. Segmented transfers are sliced across cycles.
 
-### 5.4 Vendor identity and declarations
+### 5.4 FoE path
+
+FoE (firmware write) reuses the same per-group mailbox worker and the
+PDO-driven cyclic mailbox transport:
+
+```
+client: create memfd -> mmap -> write image -> /proc/<pid>/fd/<n>
+  -> grcm_client_foe_push/write -> group FoE control slot
+server: sdoProc sees the queued FoE request
+  -> mmap the client source read-only
+  -> ecx_FOEwrite() on the same slave mailbox
+       PDO thread drives ecx_mbxhandler(), so PDO keeps running
+  -> FOEhook -> progress updates in the segment
+  -> DONE / FAILED
+client: grcm_client_foe_wait() polls progress and calls the callback
+```
+
+Key properties:
+
+- Image bytes stay out of the System V segment; only the request/progress
+  control block is shared. The client owns the data mapping.
+- One FoE transfer per group; transfers are serialized globally because SOEM
+  exposes one `FOEhook` per context.
+- The server accepts a memfd (`/proc/<pid>/fd/...`) or a `/dev/shm` object,
+  maps it read-only, and validates the requested range.
+- FoE requires `[sdo] cyclic_mailbox=1` (the default). A blocking transfer is
+  rejected because it would hold the bus mutex for the whole firmware image.
+- There is no abort; a client timeout only stops waiting.
+
+### 5.5 Vendor identity and declarations
 
 There is no hardcoded trusted-vendor list and no vendor-alias table. Every
 scanned slave is matched against the vendor/product values declared in
@@ -321,10 +351,13 @@ the primary fixed key. A group recreated by live update gets a bumped registry
 | descriptor | `grcm_client_get_descriptor`, `grcm_client_free` |
 | PDO | `grcm_client_pdo_next`, `grcm_client_pdo_latest`, `grcm_client_pdo_write` |
 | SDO | `grcm_client_sdo_transfer`, `grcm_client_sdo_push`, `grcm_client_sdo_next`, `grcm_client_sdo_status` |
+| FoE | `grcm_client_foe_supported`, `grcm_client_foe_write`, `grcm_client_foe_write_path`, `grcm_client_foe_push`, `grcm_client_foe_poll`, `grcm_client_foe_wait` |
+| ESI export | `grcm_client_export_esi_xml`, `grcm_client_export_slave_esi_xml` |
 
 `grcm_sdo_request`/`grcm_sdo_response`, `grcm_pdo_frame`,
-`grcm_pdo_output`, `grcm_group_info`, and `grcm_registry` are fixed-layout
-public types. Payload caps: 1024 input bytes, 512 output bytes, 256 SDO data
+`grcm_pdo_output`, `grcm_foe_request`/`grcm_foe_progress`,
+`grcm_group_info`, and `grcm_registry` are fixed-layout public types. Payload
+caps: 1024 input bytes, 512 output bytes, 256 SDO data
 bytes, 16 slaves per group, 16 groups.
 
 ### 8.2 Semantics
@@ -448,6 +481,12 @@ Responsibilities:
 |---|---|
 | `GRCMShmClient` | reference client using the public ABI: `--list`, `--group <name>`, `--slave <n>`, `--config <IpcConfig>`, descriptor/PDO/SDO exercise |
 | `GRCMShmInfo` | scans `/proc/sysvipc/shm` (or a key) and validates GRCM data segments by prefix; verbose size/owner/attach/mode |
+| `GCM4DRConfigGui` | Qt form editor for `gcm4dr.ini` and `devices.ini` (comments preserved for gcm4dr.ini; device sections rendered from tables) |
+| `GCMCliConsoleGUI` | Qt IPC console: group attach, descriptor/slave view, PDO input/output hex, selected-slave slices, synchronous SDO read/write, CoE object reads, runtime IO map, and ESI XML export from that map |
+
+The GUI targets are optional (`GCM4DR_BUILD_GUI_TOOLS`, default ON) and are
+built only when Qt6 or Qt5 Widgets is found. Installed names are
+`gcm4dr-config-gui` and `gcm-cli-console-gui`.
 
 ### 13.2 CTest
 
@@ -457,7 +496,7 @@ Responsibilities:
 | `device_manifest_test` | multi-group parsing, `enable`, `strict_complete`, malformed input, shipped `devices.ini` |
 | `esi_catalog_test` | retained ESI parser (exact/name mapping, comments, directory mode) |
 | `grcm_registry_test` | registry publish/update/remove/clear, stale takeover, segment removal |
-| `grcm_ipc_test` | runtime config, attach/discover, descriptor, PDO input/output, SDO rings |
+| `grcm_ipc_test` | runtime config, attach/discover, descriptor, PDO input/output, SDO rings, FoE control slot |
 
 Hardware verification performed separately covers real slaves, per-group SDO,
 link loss/reconnect, stale-segment reclaim, and missing-config/validation
@@ -476,20 +515,27 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-SOEM is built from `contrib/soem` with `EC_TIMEOUTTXM=2000`.
+GCM artifacts install under `GRCM_INSTALL_PREFIX` (default `/usr`); this is
+independent of `CMAKE_INSTALL_PREFIX`, which remains available to vendored
+dependencies such as SOEM. SOEM is built from `contrib/soem` with
+`EC_TIMEOUTTXM=2000`.
 
 ### 14.2 Installed layout
 
 ```text
-/usr/local/dexrobot/
-  bin/gcm4dexrobot
-  bin/GRCMShmInfo
-  include/grcm_ipc.h
-  lib/libgrcm_ipc_client.so -> .so.1
-  lib/pkgconfig/grcm_ipc_client.pc
-  proto/gcm_ipc.proto
-  doc/grcm-ipc-abi.md, device-validation.md, supervisor-and-groups.md
-  systemd/gcm4dexrobot.service
+/usr/bin/gcm4dexrobot
+/usr/bin/GRCMShmInfo
+/usr/bin/gcm4dr-config-gui          # when built with Qt Widgets
+/usr/bin/gcm-cli-console-gui        # when built with Qt Widgets
+/usr/include/dexrobot/grcm_ipc.h
+/usr/lib/dexrobot/libgrcm_ipc_client.so -> .so.1
+/usr/lib/pkgconfig/grcm_ipc_client.pc
+/usr/share/doc/dexrobot/system-architecture.md
+/usr/share/doc/dexrobot/images/*.png
+/usr/share/doc/dexrobot/development-tutorials.md, grcm-ipc-abi.md,
+                           device-validation.md, supervisor-and-groups.md
+/usr/share/dexrobot/proto/gcm_ipc.proto
+/usr/share/dexrobot/systemd/gcm4dexrobot.service
 /etc/systemd/system/gcm4dexrobot.service
 /etc/dexrobot/gcm4dr.ini          # mandatory, created from .example if absent
 /etc/dexrobot/gcm4dr.ini.example
@@ -506,7 +552,7 @@ with `GCM4DEXROBOT_ARGS` for the interface. It runs as root (raw sockets), with
 mode is possible via `AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN`.
 
 `scripts/deploy.sh` wraps configure/build/install/systemd setup; overrides:
-`BUILD_DIR`, `BUILD_TYPE`, `INSTALL_PREFIX`, `UNIT_DIR`.
+`BUILD_DIR`, `BUILD_TYPE`, `GRCM_PREFIX`, `INSTALL_PREFIX`, `UNIT_DIR`.
 
 ---
 
@@ -524,7 +570,23 @@ mode is possible via `AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN`.
 
 ![SDO end-to-end flow](images/sdo-end-to-end.png)
 
-### 15.4 Device connect / disconnect
+### 15.4 FoE firmware write
+
+```text
+client grcm_client_foe_write(data, len)
+  -> memfd + mmap, copy image, source=/proc/<pid>/fd/<n>
+  -> grcm_foe_request pushed to the group segment
+server sdoProc
+  -> mmap source read-only, ecx_FOEwrite()
+  -> PDO thread moves FoE mailboxes via ecx_mbxhandler
+  -> FOEhook -> foe_progress percent
+client grcm_client_foe_wait
+  -> progress callback, DONE / FAILED
+```
+
+Only one FoE transfer per group may be active, and no abort is provided.
+
+### 15.5 Device connect / disconnect
 
 ![Device connect and disconnect flows](images/connect-disconnect.png)
 
@@ -542,6 +604,8 @@ mode is possible via `AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN`.
   declaration source unless `strict_slave_mode=0` is explicitly configured.
 - Resource rollback on validation/initialization failure, disconnect, and
   shutdown; stale dead-owner segments are reclaimed.
+- FoE firmware data is out-of-band in a client-owned mapping; PDO keeps
+  running because the PDO thread continues to drive the cyclic mailbox.
 
 **Known limits / deferred work**
 
@@ -557,6 +621,8 @@ mode is possible via `AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN`.
 - Live update pauses PDO during reconfiguration; it is not an uninterrupted
   OPERATIONAL insertion.
 - ESI XML loading is disabled and retained for a future revision.
+- FoE requires `[sdo] cyclic_mailbox=1`, allows one transfer per group, and
+  has no abort operation; a client timeout leaves the server transfer running.
 - A changed group's clients should reopen after a registry generation bump;
   unchanged groups keep their segment/cursors.
 

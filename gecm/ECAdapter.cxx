@@ -14,11 +14,21 @@
 #include "cpu_utils.hxx"
 #include "gcm_ipc.pb.h"
 
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cerrno>
 #include <fstream>
 #include <system_error>
 #include <utility>
 
 #include <cstdlib>
+
+// SOEM internal, but exported by the vendored version. It recreates the
+// per-group mailbox queues and their mutexes without touching the NIC.
+extern "C" void ecx_init_context(ecx_contextt *context);
 
 namespace DexRobot::EC
 {
@@ -28,6 +38,39 @@ namespace
 
 constexpr const char *DEFAULT_IPC_CONFIG_PATH = "/etc/dexrobot/gcm4dr.ini";
 constexpr const char *DEFAULT_DEVICE_CONFIG_PATH = "/etc/dexrobot/devices.ini";
+
+// SOEM exposes one FOEhook per context and the hook receives no user pointer,
+// so keep the owning adapter in a file-scope slot while the bus is open.
+ECAdapter *g_foeAdapter = nullptr;
+
+// Per-mailbox response budget for FoE. A flash write can take longer than a
+// normal SDO; the client's overall wait is separate.
+constexpr int FOE_MAILBOX_TIMEOUT_US = 1000000;
+
+size_t boundedStrLen(const char *text, const size_t capacity)
+{
+    size_t length = 0;
+    while (length < capacity && text[length] != '\0')
+        ++length;
+    return length;
+}
+
+bool isAllowedFoeSource(const uint8_t kind, const char *path)
+{
+    if (path == nullptr || path[0] != '/')
+        return false;
+
+    if (kind == GRCM_FOE_SOURCE_MEMFD)
+    {
+        return std::strncmp(path, "/proc/", 6) == 0
+               && std::strstr(path, "/fd/") != nullptr;
+    }
+
+    if (kind == GRCM_FOE_SOURCE_FILE)
+        return std::strncmp(path, "/dev/shm/", 9) == 0;
+
+    return false;
+}
 
 bool startDebugEnabled()
 {
@@ -337,7 +380,21 @@ void ECAdapter::teardownBus()
             ecx_statecheck(&bus.ctx, 0, EC_STATE_INIT, EC_TIMEOUTSTATE);
         }
 
+        // ecx_close() destroys the mailbox-queue mutexes, but they only
+        // exist after ecx_init_context() ran. If the bus was opened and then
+        // stopped before any scan initialized the queues, create them here
+        // so ecx_close() does not destroy stale pointers from a previous
+        // open/close cycle.
+        if (!busQueuesInitialized)
+        {
+            ecx_init_context(&bus.ctx);
+            busQueuesInitialized = true;
+        }
+
+        bus.ctx.FOEhook = nullptr;
+        g_foeAdapter = nullptr;
         ecx_close(&bus.ctx);
+        busQueuesInitialized = false;
     }
 
     runtime.pdoHealthy.store(false, std::memory_order_relaxed);
@@ -700,6 +757,8 @@ bool ECAdapter::createGroupIpc(GroupRuntime &group, std::string &error)
     descriptor.set_key(description.key);
     descriptor.set_segment_size(description.segmentSize);
     descriptor.set_group_name(group.name);
+    descriptor.set_foe_supported(description.foeSupported);
+    descriptor.set_foe_max_image_bytes(description.foeMaxImageBytes);
 
     auto *configOut = descriptor.mutable_config();
     configOut->set_pdo_queue_depth(description.config.pdoQueueDepth);
@@ -980,6 +1039,7 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
     }
 
     const int slaveCount = ecx_config_init(&bus.ctx);
+    busQueuesInitialized = true;   // ecx_init_context() ran inside it
     if (slaveCount <= 0)
     {
         error = "ecx_config_init failed after topology change";
@@ -1393,6 +1453,15 @@ void ECAdapter::sdoProc(GroupRuntime &group)
         GCMServerRWMem *rw = group.rwMem.get();
         if (rw != nullptr && rw->isOpen())
         {
+            // FoE first: it can run for seconds and is serialized globally.
+            GCMServerRWMem::FoeRequest foeRequest;
+            uint64_t foeSequence = 0;
+            if (rw->peekFoe(foeRequest, foeSequence))
+            {
+                (void)processFoeRequest(group, foeRequest, foeSequence);
+                continue;
+            }
+
             GCMServerRWMem::SdoRequest request;
             uint64_t sequence = 0;
 
@@ -1514,6 +1583,212 @@ void ECAdapter::sdoProc(GroupRuntime &group)
         if (!handled)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+}
+
+int ECAdapter::foeHookTrampoline(const uint16_t slave, const int packetnumber,
+                                 const int datasize)
+{
+    ECAdapter *self = g_foeAdapter;
+    return self != nullptr
+               ? self->onFoeProgress(slave, packetnumber, datasize)
+               : 0;
+}
+
+int ECAdapter::onFoeProgress(const uint16_t slave, const int packetnumber,
+                             const int datasize)
+{
+    (void)packetnumber;
+
+    GCMServerRWMem *rw = activeFoe.rw;
+    if (rw == nullptr || activeFoe.totalBytes == 0
+        || slave != activeFoe.slave)
+    {
+        return 0;
+    }
+
+    // SOEM passes the remaining byte count for a write ACK.
+    const uint64_t remaining =
+        datasize > 0 ? static_cast<uint64_t>(datasize) : 0;
+    uint64_t sent = activeFoe.totalBytes > remaining
+                        ? activeFoe.totalBytes - remaining
+                        : activeFoe.totalBytes;
+    if (sent > activeFoe.totalBytes)
+        sent = activeFoe.totalBytes;
+
+    const uint32_t percent = static_cast<uint32_t>(
+        (sent * 100) / activeFoe.totalBytes);
+    if (percent <= activeFoe.percent)
+        return 0;
+
+    activeFoe.percent = percent;
+    (void)rw->publishFoeProgress(activeFoe.sequence, percent, sent);
+    return 0;
+}
+
+bool ECAdapter::processFoeRequest(GroupRuntime &group,
+                                  const grcm_foe_request &request,
+                                  const uint64_t sequence)
+{
+    GCMServerRWMem *rw = group.rwMem.get();
+    if (rw == nullptr)
+        return false;
+
+    const auto fail = [&](const int32_t native, const std::string &detail)
+    {
+        (void)rw->completeFoe(sequence, GRCM_FOE_STATE_FAILED, -1, native,
+                              detail);
+        std::fprintf(stderr,
+                     "FoE failed for group '%s' slave %u: %s (native=%d)\n",
+                     group.name.c_str(), static_cast<unsigned>(request.slave),
+                     detail.c_str(), native);
+        return false;
+    };
+
+    const bool member = std::any_of(
+        group.members.begin(), group.members.end(),
+        [&](const GroupSlave &entry) { return entry.slave == request.slave; });
+    if (!member)
+    {
+        return fail(-EINVAL,
+                    "slave " + std::to_string(request.slave)
+                        + " is not a member of group '" + group.name + "'");
+    }
+
+    if (request.slave == 0 || request.slave > bus.ctx.slavecount)
+        return fail(-EINVAL, "invalid slave index");
+
+    ec_slavet &sl = bus.ctx.slavelist[request.slave];
+    if (sl.mbx_l < EC_MBX_MINSIZE)
+        return fail(-ENOTSUP, "slave has no usable mailbox");
+
+    const size_t pathLength =
+        boundedStrLen(request.source_path, sizeof(request.source_path));
+    if (pathLength == sizeof(request.source_path))
+        return fail(-EINVAL, "FoE source path is not NUL-terminated");
+
+    const std::string sourcePath(request.source_path, pathLength);
+    if (!isAllowedFoeSource(request.source_kind, sourcePath.c_str()))
+        return fail(-EACCES, "FoE source path is not allowed");
+
+    if (!runtime.running.load(std::memory_order_relaxed))
+        return fail(-ENOTCONN, "process data is not running");
+
+    // A blocking FoE would hold the bus mutex across many mailbox exchanges
+    // and stall PDO. Require the cyclic mailbox transport, which keeps the
+    // PDO thread in control of the bus.
+    if (!cyclicMailboxActive() || sl.mbxhandlerstate != ECT_MBXH_CYCLIC)
+    {
+        return fail(-ENOTSUP,
+                    "FoE requires the cyclic mailbox transport "
+                    "(check [sdo] cyclic_mailbox)");
+    }
+
+    int flags = O_RDONLY | O_CLOEXEC;
+    if (request.source_kind == GRCM_FOE_SOURCE_FILE)
+        flags |= O_NOFOLLOW;
+
+    const int fd = ::open(sourcePath.c_str(), flags);
+    if (fd < 0)
+    {
+        const int err = errno;
+        return fail(-err, "cannot open FoE source '" + sourcePath + "': "
+                              + std::strerror(err));
+    }
+
+    struct stat status {};
+    if (::fstat(fd, &status) != 0)
+    {
+        const int err = errno;
+        ::close(fd);
+        return fail(-err, "cannot stat FoE source");
+    }
+
+    if (!S_ISREG(status.st_mode))
+    {
+        ::close(fd);
+        return fail(-EINVAL, "FoE source is not a regular file");
+    }
+
+    const uint64_t end = request.data_offset + request.data_length;
+    if (end < request.data_offset
+        || end > static_cast<uint64_t>(status.st_size))
+    {
+        ::close(fd);
+        return fail(-EINVAL, "FoE source is smaller than the requested range");
+    }
+
+    const long pageSize = ::sysconf(_SC_PAGESIZE);
+    if (pageSize <= 0)
+    {
+        ::close(fd);
+        return fail(-EINVAL, "cannot determine the system page size");
+    }
+
+    const uint64_t page = static_cast<uint64_t>(pageSize);
+    const uint64_t aligned = (request.data_offset / page) * page;
+    const size_t delta = static_cast<size_t>(request.data_offset - aligned);
+    const size_t mapLength =
+        static_cast<size_t>(request.data_length) + delta;
+
+    void *map = ::mmap(nullptr, mapLength, PROT_READ, MAP_PRIVATE, fd,
+                       static_cast<off_t>(aligned));
+    ::close(fd);
+    if (map == MAP_FAILED)
+    {
+        const int err = errno;
+        return fail(-err, "cannot map FoE source");
+    }
+
+    const void *data = static_cast<const uint8_t *>(map) + delta;
+
+    const size_t nameLength =
+        boundedStrLen(request.filename, sizeof(request.filename));
+    if (nameLength == sizeof(request.filename))
+    {
+        ::munmap(map, mapLength);
+        return fail(-EINVAL, "FoE filename is not NUL-terminated");
+    }
+
+    std::string filename(request.filename, nameLength);
+    if (filename.empty())
+        filename = GRCM_FOE_DEFAULT_FILENAME;
+
+    std::unique_lock<std::mutex> foeLock(foeMtx);
+
+    if (!group.sdoRunning.load(std::memory_order_relaxed)
+        || stopRequestedNow())
+    {
+        ::munmap(map, mapLength);
+        return fail(-ECANCELED, "FoE cancelled before it started");
+    }
+
+    activeFoe.rw = rw;
+    activeFoe.sequence = sequence;
+    activeFoe.totalBytes = request.data_length;
+    activeFoe.slave = request.slave;
+    activeFoe.percent = 0;
+
+    (void)rw->publishFoeProgress(sequence, 0, 0);
+
+    const int rc = ecx_FOEwrite(
+        &bus.ctx, request.slave, const_cast<char *>(filename.c_str()),
+        request.password, static_cast<int>(request.data_length),
+        const_cast<void *>(data), FOE_MAILBOX_TIMEOUT_US);
+
+    activeFoe = FoeTransfer{};
+    ::munmap(map, mapLength);
+
+    if (rc > 0)
+    {
+        (void)rw->completeFoe(sequence, GRCM_FOE_STATE_DONE, 1, rc, "ok");
+        startDebug("FoE group='" + group.name + "' slave="
+                   + std::to_string(request.slave) + " bytes="
+                   + std::to_string(request.data_length) + " ok");
+        return true;
+    }
+
+    return fail(rc, "ecx_FOEwrite failed (result "
+                        + std::to_string(rc) + ")");
 }
 
 AdapterType ECAdapter::type()
@@ -1818,6 +2093,10 @@ bool ECAdapter::ensureBusOpen(std::string &error)
         return false;
     }
 
+    g_foeAdapter = this;
+    bus.ctx.FOEhook = &ECAdapter::foeHookTrampoline;
+    busQueuesInitialized = false;
+
     runtime.opened.store(true, std::memory_order_relaxed);
     startDebug("ecx_init ok");
     return true;
@@ -2003,9 +2282,21 @@ ECAdapter::ScanResult ECAdapter::scanAndValidate(std::string &error)
     slaves.clear();
 
     if (detectSlaveCount(&bus.ctx) <= 0)
+    {
+        // No slave answered. ecx_close() still destroys the per-group
+        // mailbox-queue mutexes, but ecx_config_init() has not created them
+        // in this bus session yet. Create them here exactly once so a later
+        // close cannot destroy stale pointers from the previous session.
+        if (!busQueuesInitialized)
+        {
+            ecx_init_context(&bus.ctx);
+            busQueuesInitialized = true;
+        }
         return ScanResult::NoSlaves;
+    }
 
     const int slaveCount = ecx_config_init(&bus.ctx);
+    busQueuesInitialized = true;   // ecx_init_context() ran inside it
     if (slaveCount <= 0)
         return ScanResult::NoSlaves;
 
@@ -2159,6 +2450,11 @@ void ECAdapter::supervisorProc()
             nextTopologyCheck =
                 std::chrono::steady_clock::now() + std::chrono::seconds(1);
             startDebug("supervisor: device groups active");
+            std::fprintf(stderr,
+                         "EtherCAT network operational: %zu device group(s) "
+                         "active.\n",
+                         groups.size());
+            std::fflush(stderr);
 
             if (listenEnabled.load(std::memory_order_relaxed))
                 startListen();
@@ -2227,8 +2523,38 @@ void ECAdapter::supervisorProc()
             {
                 if (++unhealthyChecks >= 3)
                 {
-                    startDebug("supervisor: device groups unhealthy; "
-                               "tearing down and rescanning");
+                    std::string stateDetail;
+                    {
+                        std::lock_guard<BusMutex> lock(bus.mtx);
+                        ecx_readstate(&bus.ctx);
+                        for (const auto &group : groups)
+                        {
+                            for (const GroupSlave &member : group->members)
+                            {
+                                const ec_slavet &sl =
+                                    bus.ctx.slavelist[member.slave];
+                                if ((sl.state & 0x0F) != EC_STATE_OPERATIONAL)
+                                {
+                                    stateDetail += " slave "
+                                        + std::to_string(member.slave)
+                                        + "=" + stateName(sl.state)
+                                        + "/AL=" + toHexStr(sl.ALstatuscode);
+                                }
+                            }
+                        }
+                    }
+
+                    std::fprintf(
+                        stderr,
+                        "EtherCAT device down: process data unhealthy "
+                        "(WKC %u/%u)%s. Tearing down device groups and "
+                        "rescanning.\n",
+                        static_cast<unsigned>(
+                            runtime.lastWkc.load(std::memory_order_relaxed)),
+                        static_cast<unsigned>(bus.expectedWkc),
+                        stateDetail.c_str());
+                    std::fflush(stderr);
+
                     teardownGroups();
                     teardownBus();
                     active = false;

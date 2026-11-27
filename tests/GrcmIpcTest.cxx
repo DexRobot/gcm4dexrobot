@@ -9,18 +9,78 @@
 **/
 
 #include "GCMServerRWMem.hxx"
+#include "GrcmEsiExport.hxx"
 
 #include <sys/ipc.h>
 #include <sys/shm.h>
+#include <unistd.h>
 
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <string>
 #include <vector>
 
 namespace
 {
 
 int failures = 0;
+
+void appendVarint(std::vector<uint8_t> &out, uint64_t value)
+{
+    while (value >= 0x80)
+    {
+        out.push_back(static_cast<uint8_t>((value & 0x7Fu) | 0x80u));
+        value >>= 7;
+    }
+    out.push_back(static_cast<uint8_t>(value));
+}
+
+void appendVarintField(std::vector<uint8_t> &out, const uint32_t field,
+                       const uint64_t value)
+{
+    appendVarint(out, (static_cast<uint64_t>(field) << 3) | 0u);
+    appendVarint(out, value);
+}
+
+void appendBytesField(std::vector<uint8_t> &out, const uint32_t field,
+                      const std::vector<uint8_t> &payload)
+{
+    appendVarint(out, (static_cast<uint64_t>(field) << 3) | 2u);
+    appendVarint(out, payload.size());
+    out.insert(out.end(), payload.begin(), payload.end());
+}
+
+void appendBytesField(std::vector<uint8_t> &out, const uint32_t field,
+                      const std::string &text)
+{
+    appendBytesField(out, field,
+                     std::vector<uint8_t>(text.begin(), text.end()));
+}
+
+std::vector<uint8_t> makeDescriptor()
+{
+    std::vector<uint8_t> config;
+    appendVarintField(config, 5, 8);    // pdo_input_bytes
+    appendVarintField(config, 6, 4);    // pdo_output_bytes
+
+    std::vector<uint8_t> slave;
+    appendVarintField(slave, 1, 1);     // slave
+    appendVarintField(slave, 2, 0);     // input offset
+    appendVarintField(slave, 3, 8);     // input length
+    appendVarintField(slave, 4, 0);     // output offset
+    appendVarintField(slave, 5, 4);     // output length
+    appendVarintField(slave, 6, 1);     // vendor id
+    appendVarintField(slave, 7, 2);     // product id
+    appendVarintField(slave, 8, 1);     // revision
+    appendBytesField(slave, 9, std::string("DexHand021Pro"));
+
+    std::vector<uint8_t> descriptor;
+    appendBytesField(descriptor, 4, config);
+    appendBytesField(descriptor, 16, slave);
+    appendBytesField(descriptor, 17, std::string("DexHand021Pro"));
+    return descriptor;
+}
 
 void check(const bool condition, const char *what)
 {
@@ -115,6 +175,8 @@ int main()
           "client discovers group edition");
     check(clientDescription.segmentSize == ownerDescription.segmentSize,
           "client discovers segment size");
+    check(clientDescription.foeSupported && ownerDescription.foeSupported,
+          "client discovers foe capability");
 
     const auto slaves = client.slaveLayout();
     check(slaves.size() == 2, "client reads slave layout");
@@ -192,6 +254,82 @@ int main()
           "sdo response header");
     check(received.dataLength == 2 && received.data[0] == 0xAA,
           "sdo response data");
+
+    // FoE control slot. The image itself is out-of-band, so this only checks
+    // request/progress/state handling.
+    check(owner.foeSupported() && owner.foeMaxImageBytes() == GRCM_MAX_FOE_IMAGE_BYTES,
+          "foe capability advertised");
+
+    GCMServerRWMem::FoeRequest foe{};
+    foe.slave = 1;
+    foe.password = 0xDE021E;
+    foe.data_offset = 0;
+    foe.data_length = 64;
+    foe.source_kind = GRCM_FOE_SOURCE_FILE;
+    std::snprintf(foe.filename, sizeof(foe.filename), "fw.bin");
+    std::snprintf(foe.source_path, sizeof(foe.source_path),
+                  "/dev/shm/grcm-foe-test");
+
+    uint64_t foeSequence = 0;
+    check(client.pushFoe(foe, &foeSequence) && foeSequence != 0,
+          "client queues foe request");
+    check(owner.foeBusy(), "owner sees foe busy");
+
+    GCMServerRWMem::FoeRequest queued{};
+    uint64_t queuedSequence = 0;
+    check(owner.peekFoe(queued, queuedSequence)
+              && queuedSequence == foeSequence
+              && queued.data_length == 64,
+          "owner takes foe request");
+
+    check(owner.publishFoeProgress(foeSequence, 50, 32),
+          "owner publishes foe progress");
+
+    GCMServerRWMem::FoeProgress foeProgress{};
+    check(client.readFoeProgress(foeSequence, foeProgress)
+              && foeProgress.percent == 50
+              && foeProgress.state == GRCM_FOE_STATE_RUNNING,
+          "client reads foe progress");
+
+    check(owner.completeFoe(foeSequence, GRCM_FOE_STATE_DONE, 1, 1, "ok"),
+          "owner completes foe request");
+    check(client.readFoeProgress(foeSequence, foeProgress)
+              && foeProgress.state == GRCM_FOE_STATE_DONE
+              && foeProgress.percent == 100,
+          "client reads foe completion");
+    check(!owner.foeBusy(), "foe slot free after completion");
+
+    // ESI XML export from the IO-map descriptor.
+    const std::vector<uint8_t> descriptorBytesForEsi = makeDescriptor();
+    GrcmEsiMap esiMap;
+    std::string esiError;
+    check(parseGrcmSegmentMap(descriptorBytesForEsi.data(),
+                              descriptorBytesForEsi.size(), esiMap, esiError),
+          "parse io map for esi export");
+    check(esiMap.groupName == "DexHand021Pro" && esiMap.slaves.size() == 1,
+          "io map group/slave");
+    check(esiMap.slaves[0].inputLength == 8
+              && esiMap.slaves[0].outputLength == 4,
+          "io map slave slices");
+
+    std::string esiXml;
+    check(renderGrcmEsiXml(esiMap.slaves[0], esiMap, esiXml, esiError),
+          "render esi xml");
+    check(esiXml.find("<Type ProductCode=\"0x00000002\"") != std::string::npos,
+          "esi product code");
+    check(esiXml.find("<RxPdo Sm=\"2\"") != std::string::npos
+              && esiXml.find("<TxPdo Sm=\"3\"") != std::string::npos,
+          "esi pdo directions");
+
+    const std::filesystem::path esiDir =
+        std::filesystem::temp_directory_path()
+        / ("grcm_esi_test_" + std::to_string(::getpid()));
+    size_t esiFiles = 0;
+    check(writeGrcmEsiXmlFiles(esiMap, esiDir.string(), esiFiles, esiError),
+          "write esi xml files");
+    check(esiFiles == 1, "one esi file per slave type");
+    std::error_code removeError;
+    std::filesystem::remove_all(esiDir, removeError);
 
     client.close();
     owner.close();

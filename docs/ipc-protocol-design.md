@@ -272,8 +272,15 @@ The authoritative public contract is `docs/grcm-ipc-abi.md`. Summary:
   send.
 - `libgrcm_ipc_client` + `grcm_ipc.h` hide the ring algorithms; `grcm_shm_client`
   uses that public path and no longer calls `GCMServerRWMem::readDescriptor()`.
-- `cmake --install` installs the header, `.proto`, library, pkg-config file,
-  executable and unit under `/usr/local/dexrobot` (the active unit also goes to
-  `/etc/systemd/system`).
+- FoE firmware writes use one control block per group rather than a ring. The
+  client creates a memfd (or `/dev/shm` object), writes the image there, and
+  sends the path plus range in the control block. The server maps it read-only
+  and runs `ecx_FOEwrite()` on the group mailbox worker; the PDO thread keeps
+  moving the cyclic mailbox and the FOEhook publishes progress. Images never
+  enter the System V segment, and one transfer per group is allowed.
+- `cmake --install` uses the FHS layout by default: executables in `/usr/bin`,
+  the header in `/usr/include/dexrobot`, the library in `/usr/lib/dexrobot`,
+  pkg-config in `/usr/lib/pkgconfig`, and docs/proto/unit reference under
+  `/usr/share` (the active unit also goes to `/etc/systemd/system`).
 
 The earlier rendezvous-file design described in this document is superseded.

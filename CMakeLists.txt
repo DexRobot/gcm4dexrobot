@@ -39,6 +39,7 @@ if(UNIX)
     add_library(grcm_ipc_client SHARED
         server/GrcmIpcClient.cxx
         server/GCMServerRWMem.cxx
+        server/GrcmEsiExport.cxx
     )
 
     target_include_directories(grcm_ipc_client PUBLIC
@@ -127,13 +128,33 @@ if(GCM4DexRobot_SOURCES)
     endif()
 
     # -----------------------------------------------------------------------
-    # Deployment: public artifacts under <prefix>/dexrobot, service in systemd
+    # Deployment: standard FHS layout
+    #   /usr/bin/                     server and reference tools
+    #   /usr/include/dexrobot/        public C ABI header
+    #   /usr/lib/dexrobot/            client library
+    #   /usr/lib/pkgconfig/           pkg-config file
+    #   /usr/share/doc/dexrobot/      documentation and diagrams
+    #   /usr/share/dexrobot/          protobuf schema and unit reference
+    #
+    # GRCM artifacts use GRCM_INSTALL_PREFIX (default /usr) and are therefore
+    # independent of CMAKE_INSTALL_PREFIX, which remains available to vendored
+    # dependencies such as SOEM. Override GRCM_INSTALL_PREFIX to stage the
+    # GCM tree elsewhere; DESTDIR still works for package staging.
     # -----------------------------------------------------------------------
     include(GNUInstallDirs)
 
-    set(GRCM_INSTALL_ROOT "${CMAKE_INSTALL_PREFIX}/dexrobot"
-        CACHE PATH "Install root for public GRCM IPC artifacts")
-    set(GRCM_INSTALL_FULL_BINDIR "${GRCM_INSTALL_ROOT}/bin")
+    set(GRCM_INSTALL_PREFIX "/usr"
+        CACHE PATH "System root for GRCM artifacts")
+    set(GRCM_INSTALL_BINDIR "${GRCM_INSTALL_PREFIX}/bin")
+    set(GRCM_INSTALL_INCLUDEDIR "${GRCM_INSTALL_PREFIX}/include/dexrobot")
+    set(GRCM_INSTALL_LIBDIR "${GRCM_INSTALL_PREFIX}/lib/dexrobot")
+    set(GRCM_INSTALL_PKGCONFIGDIR "${GRCM_INSTALL_PREFIX}/lib/pkgconfig")
+    set(GRCM_INSTALL_DOCDIR "${GRCM_INSTALL_PREFIX}/share/doc/dexrobot")
+    set(GRCM_INSTALL_SHAREDIR "${GRCM_INSTALL_PREFIX}/share/dexrobot")
+
+    set(GRCM_INSTALL_FULL_BINDIR "${GRCM_INSTALL_BINDIR}")
+    set(GRCM_INSTALL_FULL_LIBDIR "${GRCM_INSTALL_LIBDIR}")
+    set(GRCM_INSTALL_FULL_INCLUDEDIR "${GRCM_INSTALL_INCLUDEDIR}")
 
     set(GRCM_IPC_CONFIG_DIR "/etc/dexrobot"
         CACHE PATH "Directory where the IPC sizing INI is installed")
@@ -197,10 +218,10 @@ if(GCM4DexRobot_SOURCES)
 
     # Public C ABI header, protobuf schema and client library.
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/include/grcm_ipc.h"
-        DESTINATION dexrobot/include
+        DESTINATION "${GRCM_INSTALL_INCLUDEDIR}"
     )
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/proto/gcm_ipc.proto"
-        DESTINATION dexrobot/proto
+        DESTINATION "${GRCM_INSTALL_SHAREDIR}/proto"
     )
     install(FILES
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/system-architecture.md"
@@ -208,18 +229,18 @@ if(GCM4DexRobot_SOURCES)
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/grcm-ipc-abi.md"
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/device-validation.md"
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/supervisor-and-groups.md"
-        DESTINATION dexrobot/doc
+        DESTINATION "${GRCM_INSTALL_DOCDIR}"
     )
     install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/docs/images/"
-        DESTINATION dexrobot/doc/images
+        DESTINATION "${GRCM_INSTALL_DOCDIR}/images"
         FILES_MATCHING PATTERN "*.png"
     )
 
     if(TARGET grcm_ipc_client)
         install(TARGETS grcm_ipc_client
-            LIBRARY DESTINATION dexrobot/lib
-            ARCHIVE DESTINATION dexrobot/lib
-            RUNTIME DESTINATION dexrobot/bin
+            LIBRARY DESTINATION "${GRCM_INSTALL_LIBDIR}"
+            ARCHIVE DESTINATION "${GRCM_INSTALL_LIBDIR}"
+            RUNTIME DESTINATION "${GRCM_INSTALL_BINDIR}"
         )
     endif()
 
@@ -229,12 +250,12 @@ if(GCM4DexRobot_SOURCES)
         @ONLY
     )
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/grcm_ipc_client.pc"
-        DESTINATION dexrobot/lib/pkgconfig
+        DESTINATION "${GRCM_INSTALL_PKGCONFIGDIR}"
     )
 
     # Server executable.
     install(PROGRAMS "$<TARGET_FILE:GCM4DexRobot>"
-        DESTINATION dexrobot/bin
+        DESTINATION "${GRCM_INSTALL_BINDIR}"
         RENAME gcm4dexrobot
     )
 
@@ -252,7 +273,7 @@ if(GCM4DexRobot_SOURCES)
         DESTINATION "${GCM4DexRobot_SYSTEMD_UNIT_DIR}"
     )
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/gcm4dexrobot.service"
-        DESTINATION dexrobot/systemd
+        DESTINATION "${GRCM_INSTALL_SHAREDIR}/systemd"
     )
 else()
     message(STATUS "No sources under gecm/ yet - target 'GCM4DexRobot' not created.")
@@ -300,8 +321,60 @@ if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/grcm_shm_info.cxx")
     )
 
     install(TARGETS GRCMShmInfo
-        RUNTIME DESTINATION dexrobot/bin
+        RUNTIME DESTINATION "${GRCM_INSTALL_BINDIR}"
     )
+endif()
+
+# ---------------------------------------------------------------------------
+# Qt GUI tools (optional)
+#   gcm4dr_config_gui  - gcm4dr.ini / devices.ini editor
+#   gcm_cli_console_gui - PDO/SDO/CoE console over the public IPC ABI
+# ---------------------------------------------------------------------------
+option(GCM4DR_BUILD_GUI_TOOLS "Build Qt Widgets GUI tools" ON)
+
+if(UNIX AND GCM4DR_BUILD_GUI_TOOLS)
+    find_package(Qt6 COMPONENTS Widgets QUIET)
+    if(Qt6_FOUND)
+        set(GCM4DR_QT_WIDGETS Qt6::Widgets)
+    else()
+        find_package(Qt5 COMPONENTS Widgets QUIET)
+        if(Qt5_FOUND)
+            set(GCM4DR_QT_WIDGETS Qt5::Widgets)
+        endif()
+    endif()
+
+    if(GCM4DR_QT_WIDGETS)
+        add_executable(GCM4DRConfigGui tools/gcm4dr_config_gui.cxx)
+        target_link_libraries(GCM4DRConfigGui PRIVATE ${GCM4DR_QT_WIDGETS})
+        set_target_properties(GCM4DRConfigGui PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}"
+        )
+
+        add_executable(GCMCliConsoleGUI tools/gcm_cli_console_gui.cxx)
+        target_link_libraries(GCMCliConsoleGUI PRIVATE
+            grcm_ipc_client
+            ${GCM4DR_QT_WIDGETS}
+            Threads::Threads
+        )
+        if(TARGET gcm_ipc_proto)
+            target_link_libraries(GCMCliConsoleGUI PRIVATE gcm_ipc_proto)
+        endif()
+        set_target_properties(GCMCliConsoleGUI PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}"
+            INSTALL_RPATH "${GRCM_INSTALL_LIBDIR}"
+        )
+
+        install(PROGRAMS "$<TARGET_FILE:GCM4DRConfigGui>"
+            DESTINATION "${GRCM_INSTALL_BINDIR}"
+            RENAME gcm4dr-config-gui
+        )
+        install(PROGRAMS "$<TARGET_FILE:GCMCliConsoleGUI>"
+            DESTINATION "${GRCM_INSTALL_BINDIR}"
+            RENAME gcm-cli-console-gui
+        )
+    else()
+        message(STATUS "Qt Widgets not found; GUI tools are not built")
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------
@@ -395,6 +468,7 @@ if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/GrcmIpcTest.cxx")
     add_executable(GrcmIpcTest
         tests/GrcmIpcTest.cxx
         server/GCMServerRWMem.cxx
+        server/GrcmEsiExport.cxx
     )
 
     target_include_directories(GrcmIpcTest PRIVATE
@@ -419,6 +493,7 @@ if(TARGET GCM4DexRobot AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestMain.cx
     )
 
     target_include_directories(UnitTest PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}/common
         ${CMAKE_CURRENT_SOURCE_DIR}/utils
         ${CMAKE_CURRENT_SOURCE_DIR}/connectivity
@@ -452,6 +527,7 @@ if(TARGET GCM4DexRobot AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/AdminTest.c
     )
 
     target_include_directories(AdminTest PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}/common
         ${CMAKE_CURRENT_SOURCE_DIR}/utils
         ${CMAKE_CURRENT_SOURCE_DIR}/connectivity

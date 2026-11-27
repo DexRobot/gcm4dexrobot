@@ -12,6 +12,8 @@ contains the step-by-step development tutorials.
 ## Build
 
 Requires CMake ≥ 3.28, a C++20 compiler, and Protobuf development files.
+Qt6 or Qt5 Widgets development files are optional; when present, the two GUI
+tools are built automatically.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -43,12 +45,41 @@ groups; clients enumerate it with `grcm_client_list_groups()` and attach with
 `grcm_client_open_group()`. `grcm_client_open()` keeps the legacy behaviour of
 attaching to the first/primary group.
 
+FoE firmware writes are supported while the bus is in OPERATIONAL. The client
+maps the image itself (a memfd or a `/dev/shm` object) and passes the source to
+the server; image bytes never enter the shared-memory segment. The server
+streams it to one EC slave through the cyclic mailbox, so PDO keeps running.
+Use `grcm_client_foe_supported()` to check the service, and
+`grcm_client_foe_write()` for the simple memfd path. The transfer has no abort
+and is limited to one per device group at a time.
+
 The reference tool can show and select groups:
 
 ```bash
 GRCMShmClient --list
 GRCMShmClient --group DexHand021Pro --slave 3
 ```
+
+## GUI tools
+
+If Qt Widgets is available (Qt6 preferred, Qt5 fallback), the build also
+produces two tools. Disable them with `-DGCM4DR_BUILD_GUI_TOOLS=OFF`.
+
+- **`GCM4DRConfigGui`** (`gcm4dr-config-gui`) — form editor for
+  `/etc/dexrobot/gcm4dr.ini` and `devices.ini`. It edits `[global]`, `[ipc]`,
+  `[sdo]`, `[esi]`, and dynamic device groups/slave declarations. The
+  gcm4dr.ini editor preserves comments; the devices.ini editor preserves the
+  file preamble and rewrites the device sections.
+  Saving `/etc/dexrobot/*` normally requires root; `Save As` can write a copy.
+
+- **`GCMCliConsoleGUI`** (`gcm-cli-console-gui`) — IPC client console. Select
+  an active product group and connect; it shows the descriptor, latest PDO
+  input image, per-slave input/output slices, the runtime IO map, CoE/SDO
+  information, and can export ESI XML generated from the IO map. It can send
+  the full output image or one selected slave's slice, and perform SDO
+  reads/writes. Hex fields accept spaces, newlines, commas, and `0x` prefixes.
+
+Build outputs are under `build/bin/<config>/` next to the server executable.
 
 Each group segment uses the configured `[ipc]` queue depths (default: ~53 MB
 per group); lower `pdo_queue_depth` / `sdo_queue_depth` for deployments with
@@ -77,7 +108,7 @@ sudo ./build/bin/Release/GCM4DexRobot -t -i enx00e04c5934c8
 `scripts/deploy.sh` wraps the build, install and `systemctl` steps:
 
 ```bash
-# Build, install to /usr/local, enable and start the service
+# Build, install to /usr, enable and start the service
 sudo ./scripts/deploy.sh install
 
 # Day-to-day management
@@ -87,19 +118,21 @@ sudo ./scripts/deploy.sh restart
 ./scripts/deploy.sh status
 ./scripts/deploy.sh logs
 
-# Remove service and binary
+# Remove service and installed GCM files
 sudo ./scripts/deploy.sh uninstall
 ```
 
-Overrides: `BUILD_DIR`, `BUILD_TYPE` (default `Release`), `INSTALL_PREFIX`
-(default `/usr/local`), `UNIT_DIR` (default `/etc/systemd/system`).
+Overrides: `BUILD_DIR`, `BUILD_TYPE` (default `Release`), `GRCM_PREFIX`
+(default `/usr`, the GCM application tree), `INSTALL_PREFIX` (default
+`/usr/local`, used as `CMAKE_INSTALL_PREFIX` for vendored dependencies), and
+`UNIT_DIR` (default `/etc/systemd/system`).
 
 ### Manual equivalent
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
-sudo cmake --install build                 # installs /usr/local/dexrobot + unit
+sudo cmake --install build   # GCM -> /usr (GRCM_INSTALL_PREFIX); deps -> /usr/local
 sudo systemctl daemon-reload
 sudo systemctl enable --now gcm4dexrobot.service
 sudo systemctl status gcm4dexrobot.service
@@ -107,24 +140,27 @@ sudo systemctl status gcm4dexrobot.service
 
 ### Installed layout
 
-`make install` / `cmake --install` places the public interfaces and the
-service under `/usr/local/dexrobot`:
+`make install` / `cmake --install` uses the standard FHS locations.
+`GRCM_INSTALL_PREFIX` controls this tree and defaults to `/usr`; it is
+independent of `CMAKE_INSTALL_PREFIX`, which still controls vendored
+dependencies such as SOEM.
 
 ```
-/usr/local/dexrobot/
-  bin/gcm4dexrobot
-  bin/GRCMShmInfo
-  doc/system-architecture.md
-  doc/images/*.png
-  doc/development-tutorials.md
-  doc/grcm-ipc-abi.md
-  doc/device-validation.md
-  doc/supervisor-and-groups.md
-  include/grcm_ipc.h
-  lib/libgrcm_ipc_client.so -> libgrcm_ipc_client.so.1
-  lib/pkgconfig/grcm_ipc_client.pc
-  proto/gcm_ipc.proto
-  systemd/gcm4dexrobot.service
+/usr/bin/gcm4dexrobot
+/usr/bin/GRCMShmInfo
+/usr/bin/gcm4dr-config-gui          # when built with Qt Widgets
+/usr/bin/gcm-cli-console-gui        # when built with Qt Widgets
+/usr/include/dexrobot/grcm_ipc.h
+/usr/lib/dexrobot/libgrcm_ipc_client.so -> libgrcm_ipc_client.so.1
+/usr/lib/pkgconfig/grcm_ipc_client.pc
+/usr/share/doc/dexrobot/system-architecture.md
+/usr/share/doc/dexrobot/images/*.png
+/usr/share/doc/dexrobot/development-tutorials.md
+/usr/share/doc/dexrobot/grcm-ipc-abi.md
+/usr/share/doc/dexrobot/device-validation.md
+/usr/share/doc/dexrobot/supervisor-and-groups.md
+/usr/share/dexrobot/proto/gcm_ipc.proto
+/usr/share/dexrobot/systemd/gcm4dexrobot.service
 /etc/systemd/system/gcm4dexrobot.service
 /etc/dexrobot/gcm4dr.ini
 /etc/dexrobot/gcm4dr.ini.example
@@ -134,6 +170,10 @@ service under `/usr/local/dexrobot`:
 /etc/dexrobot/esi/DexHand021Pro.xml
 /etc/dexrobot/esi/DexHand021Pro_V1.1.xml
 ```
+
+The client library lives in `/usr/lib/dexrobot`, which is not in the default
+dynamic-loader search path. Either add that directory to
+`/etc/ld.so.conf.d/` and run `ldconfig`, or link clients with an rpath.
 
 The installed service passes `--ipc-config /etc/dexrobot/gcm4dr.ini`. Edit that
 file to change IPC queue depths, logical payload limits and layout edition

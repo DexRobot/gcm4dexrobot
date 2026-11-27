@@ -14,6 +14,7 @@ memory, registry/discovery, configuration, tools, tests, and deployment\.
 |V1\.0|2026\-11\-09|Draft, brief summary, introduction of SOEM, idea of how GCM4DR works\.|Zuo, Ruoyu|
 |V1\.1|2026\-11\-23|Shared memory, IPC protocol, slave scan and handshake policy, client application handshake policy\.|Zuo, Ruoyu|
 |V1\.2|2026\-11\-24|Product\-wise device terminology; exact `devices.ini` identity matching against every scanned slave, with no trusted\-vendor list or vendor aliases; diagrams rendered as PNG\.|Zuo, Ruoyu|
+|V1\.3|2026\-11\-26|FoE firmware write path: group control slot plus client\-created mmap/memfd image source, cyclic\-mailbox transfer, progress and completion\.|Zuo, Ruoyu|
 
 ---
 
@@ -21,7 +22,7 @@ memory, registry/discovery, configuration, tools, tests, and deployment\.
 
 **Generic \(EtherCAT\) Communication Master for DexRobot \(GCM4DR\)** is an opened source **resident EtherCAT master** for DexRobot products\. It provides extensible and compatible connection and communication capabilities to EtherCAT devices through public device\-handshake conventions and IPC protocols\. Identity and completeness are declared in `devices.ini`; ESI XML loading is currently disabled\. DexRobot's products like DexHand021\-Pro support it already, and its subsequent versions and products will be as well\.
 
-Fundamentally, GCM4DR uses **SOEM **as EtherCAT master, and runs as a service on OS, provides read/write abilities of **PDO/SDO/FOE** channels to client applications through **System\-V shared\-memory**\. It is capable of:
+Fundamentally, GCM4DR uses **SOEM **as EtherCAT master, and runs as a service on OS, provides read/write abilities of **PDO/SDO/FOE** channels to client applications\. PDO/SDO control and responses use **System\-V shared\-memory**; FoE firmware images use a **client\-created mmap** (memfd or `/dev/shm`) so large images do not pass through the segment\. It is capable of:
 
 - owns one EtherCAT interface and its process image\(through SOEM\);
 
@@ -32,6 +33,8 @@ Fundamentally, GCM4DR uses **SOEM **as EtherCAT master, and runs as a service on
 - publishes PDO input frames and consumes PDO output commands through those segments;
 
 - executes SDO transfers requested through the segments;
+
+- executes FoE firmware writes from a client\-created mmap while PDO continues;
 
 - stays alive across link loss / device reconnect and applies topology changes as a live update\.
 
@@ -58,7 +61,7 @@ For client applications to connect, there is no network control socket; discover
 |main|`GCMServerMain`|CLI, capability check, interface probe, `start()`, `listen(true)`, signal loop, `close()`|
 |supervisor|`ECAdapter::supervisorProc`<br>|sole owner of bus reconfiguration: scan, validate, map, OP/SAFE\-OP, group creation/destruction, live update, health monitoring|
 |PDO|`ECAdapter::pdoSyncProc`|one EtherCAT cycle: apply outputs, send/receive process data, pace cyclic mailboxes, publish per\-group frames, DC trim|
-|SDO \(one per group\)|`ECAdapter::sdoProc`|consumes that group's SDO request ring, executes CoE transfers through the PDO\-driven mailbox, publishes responses|
+|SDO/FoE \(one per group\)|`ECAdapter::sdoProc`|consumes that group's SDO and FoE requests, executes CoE/FoE transfers through the PDO\-driven mailbox, publishes responses/progress|
 |signal handler|`GCMServerMain`|sets `volatile sig_atomic_t`; no locks/allocation|
 
 ![Process and thread model](images/thread-model.png)
@@ -69,9 +72,9 @@ Important invariants:
 
 - The PDO thread is the only thread issuing cyclic process data and the only thread driving `ecx_mbxhandler` in cyclic\-mailbox mode\.
 
-- SDO threads never touch the port in cyclic mode\. They only wait on a mailbox queue\. The `BusMutex` \(priority\-inheritance\) exists for blocking SDO fallback\.
+- SDO/FoE threads never touch the port in cyclic mode\. They only wait on a mailbox queue\. The `BusMutex` \(priority\-inheritance\) exists for blocking SDO fallback; FoE rejects the blocking path so a long write cannot stall PDO\.
 
-- The supervisor stops/joins PDO and SDO threads before modifying group resources\.
+- The supervisor stops/joins PDO and SDO/FoE threads before modifying group resources\.
 
 ### Startup and shutdown sequence
 
@@ -155,6 +158,22 @@ A failed live update falls back to full teardown/rescan\. Bus health loss withou
 
 Cyclic mode is the normal path: the mailbox is moved in bounded steps\(one datagram per cycle by default, guarded before the next PDO send\), so SDO cannot delay PDO\. Segmented transfers are sliced across cycles\.
 
+### FoE path
+
+FoE firmware writes use the same per\-group mailbox worker and cyclic mailbox transport:
+
+```text
+client: memfd + mmap -> write image -> /proc/<pid>/fd/<n>
+  -> FoE control slot in the group segment
+server: sdoProc -> mmap source read\-only -> ecx_FOEwrite()
+  -> PDO thread drives ecx_mbxhandler()
+  -> FOEhook -> progress in the segment
+  -> DONE / FAILED
+client: grcm_client_foe_wait() -> progress callback
+```
+
+The image is not stored in the segment\. The server accepts a client memfd or a `/dev/shm` object, maps it read\-only, checks the range and size cap \(16 MiB by default\), and writes it to one slave\. One FoE transfer per group is allowed and transfers are serialized globally because SOEM has one `FOEhook` per context\. FoE requires the cyclic mailbox transport and has no abort\.
+
 ---
 
 ## IPC data plane \(`server/GCMServerRWMem`\)
@@ -165,7 +184,7 @@ Each active enabled group has its own System V segment\. The segment layout is:
 
 ![Shared-memory segment layout](images/segment-layout.png)
 
-The descriptor contains queue offsets/strides/depths, payload limits, layout edition identifiers, `group_name`, and per\-slave layouts\(`slave`, group\-local offsets/lengths, actual identity, declared identity,`declared_source`, `identity_mapped`\)\.
+The descriptor contains queue offsets/strides/depths, payload limits, layout edition identifiers, `group_name`, FoE capability \(`foe_supported`, `foe_max_image_bytes`\), and per\-slave layouts\(`slave`, group\-local offsets/lengths, actual identity, declared identity, `declared_source`, `identity_mapped`\)\. The private header also holds the single FoE request/progress control block; the firmware bytes remain in the client\-owned mapping\.
 
 ### Rings and concurrency
 
@@ -402,6 +421,10 @@ fails strict validation\.
 - Resource rollback on validation/initialization failure, disconnect, and
 shutdown; stale dead\-owner segments are reclaimed\.
 
+- FoE firmware images stay out of the segment in a client\-owned memfd or
+`/dev/shm` mapping; the PDO thread keeps running while FoE uses the cyclic
+mailbox\.
+
 **Known limits / deferred work**
 
 - One runtime segment per group name; multiple physical units of the same product \(DexHand021Pro, DexOn, \.\.\.\) share that product's group/segment for now\. Identification inside PDO data lets clients distinguish units; per\-instance segments remain a pending enhancement for every product\.
@@ -412,11 +435,15 @@ shutdown; stale dead\-owner segments are reclaimed\.
 
 - ESI XML loading is disabled and retained for a future revision\.
 
+- FoE requires the cyclic mailbox transport, allows one transfer per device
+group, and has no abort\. A client timeout stops waiting but not the server
+transfer\.
+
 - A changed group's clients should reopen after a registry generation bump; Unchanged groups keep their segment/cursors\.
 
 ---
 
-*Diagrams: `docs/images/*.png`, regenerated with `python3 docs/images/generate_diagrams.py` \(Pillow\)\.*
+*Diagrams: `docs/images/*.png`, regenerated with `python3 generate_diagrams.py` \(Pillow\)\.*
 
 
 

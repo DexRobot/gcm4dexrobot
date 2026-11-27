@@ -83,4 +83,9 @@ message SegmentDescriptor {
     // Product-wise device group this segment belongs to (e.g.
     // "DexHand021Pro"), not an individual EC slave.
     string group_name                = 17;
+
+    // FoE firmware-write capability. The image itself is supplied through a
+    // client-created mmap (memfd or file), not through this segment.
+    bool   foe_supported             = 18;
+    uint32 foe_max_image_bytes       = 19;
 }

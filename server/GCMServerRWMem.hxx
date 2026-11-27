@@ -86,6 +86,9 @@ public:
         uint64_t sdoSlotStride           = 0;
         uint64_t sdoResponsesOffset      = 0;
         uint64_t sdoResponseSlotStride   = 0;
+
+        bool     foeSupported            = false;
+        uint32_t foeMaxImageBytes        = 0;
     };
 
     struct SlaveLayout
@@ -219,6 +222,35 @@ public:
     bool readSdoResponse(uint64_t &cursor, SdoResponse &out) const;
     bool readLatestSdoResponse(SdoResponse &out) const;
 
+    // ---- FoE control (data is read from a client-created mmap) ----------
+    //
+    // Exactly one FoE request per group can be queued/running. The image
+    // bytes are not stored in this segment: FoeRequest::source_path names a
+    // client-owned memfd/file that the server maps read-only.
+    using FoeRequest = grcm_foe_request;
+    using FoeProgress = grcm_foe_progress;
+
+    [[nodiscard]] bool foeSupported() const;
+    [[nodiscard]] uint32_t foeMaxImageBytes() const;
+    [[nodiscard]] bool foeBusy() const;
+
+    // Client: queue a request. Returns false if one is already queued/running
+    // or the request is malformed.
+    bool pushFoe(const FoeRequest &request, uint64_t *sequence = nullptr);
+
+    // Server worker: take the queued request and mark it RUNNING.
+    bool peekFoe(FoeRequest &request, uint64_t &sequence) const;
+
+    // Server worker: update the progress snapshot (RUNNING).
+    bool publishFoeProgress(uint64_t sequence, uint32_t percent,
+                            uint64_t bytesDone);
+    // Server worker: publish the terminal state (DONE or FAILED).
+    bool completeFoe(uint64_t sequence, uint32_t state, int32_t status,
+                     int32_t nativeCode, const std::string &detail);
+
+    // Client: snapshot the progress for one request sequence.
+    bool readFoeProgress(uint64_t sequence, FoeProgress &out) const;
+
 private:
     struct SharedHeader
     {
@@ -257,6 +289,20 @@ private:
         pthread_mutex_t sdoMutex {};
         uint64_t sdoHead = 0;
         uint64_t sdoTail = 0;
+
+        // FoE control. `foeState` and the request slot are guarded by
+        // foeMutex; the progress snapshot is published with foeProgressSeq
+        // (seqlock). The image data lives outside the segment.
+        uint32_t          foeSupported = 0;
+        uint32_t          foeMaxImageBytes = 0;
+        uint64_t          foeRequestSeq = 0;
+        uint64_t          foeActiveSeq = 0;
+        uint32_t          foeState = GRCM_FOE_STATE_FREE;
+        uint32_t          foeReserved = 0;
+        uint64_t          foeProgressSeq = 0;
+        grcm_foe_request  foeRequest {};
+        grcm_foe_progress foeProgress {};
+        pthread_mutex_t   foeMutex {};
     };
 
     static size_t alignUp(size_t value, size_t alignment);
