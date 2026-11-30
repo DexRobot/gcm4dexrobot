@@ -26,11 +26,11 @@ namespace DexRobot
 {
 
 #ifdef WIN32
-const char * Logger::TX_NAME_PREFIX = ".\\log\\DexHand-SDK-Tx-%s.log";
-const char * Logger::RX_NAME_PREFIX = ".\\log\\DexHand-SDK-Rx-%s.log";
+const char * Logger::TX_NAME_PREFIX = ".\\log\\gcm4dr-tx-%s.log";
+const char * Logger::RX_NAME_PREFIX = ".\\log\\gcm4dr-rx-%s.log";
 #else
-const char * Logger::TX_NAME_PREFIX = "./log/dexhand-sdk-tx-%s.log";
-const char * Logger::RX_NAME_PREFIX = "./log/dexhand-sdk-rx-%s.log";
+const char * Logger::TX_NAME_PREFIX = "./log/gcm4dr-tx-%s.log";
+const char * Logger::RX_NAME_PREFIX = "./log/gcm4dr-rx-%s.log";
 #endif
 
 const uint32_t Logger::MAX_ROW_COUNT  = 20000;

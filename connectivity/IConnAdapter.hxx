@@ -154,6 +154,7 @@ public:
     [[nodiscard]] const ErrorInfo & lastestError() const;
     [[nodiscard]] const std::string & latestErrorMessage() const;
 
+    // TX/RX compatibility methods share one logger and one log level.
     void setTxLogLevel(LOG_LEVEL level) const;
     void setRxLogLevel(LOG_LEVEL level) const;
     void appendTxLog(const char*, LOG_LEVEL) const;
@@ -169,9 +170,13 @@ protected:
     std::string interface_name;
     InternalErrorList errors;
 
+protected:
+    // Derived classes and owned services reuse this instance; never create
+    // another file logger for the same adapter.
+    [[nodiscard]] Logger::PTR sharedLogger() const { return logger_; }
+
 private:
-    Logger::PTR tx_logger;
-    Logger::PTR rx_logger;
+    Logger::PTR logger_;
 };
 
 }

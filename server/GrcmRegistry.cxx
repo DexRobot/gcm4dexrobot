@@ -18,6 +18,8 @@
 #include <cerrno>
 #include <csignal>
 #include <cstring>
+#include <sstream>
+#include <utility>
 
 namespace DexRobot
 {
@@ -38,14 +40,31 @@ bool processAlive(const int32_t pid)
 
 } // namespace
 
-GrcmRegistry::GrcmRegistry(const key_t key)
-: key_(key)
+GrcmRegistry::GrcmRegistry(const key_t key, Logger::PTR logger)
+: logger_(std::move(logger)), key_(key)
 {
 }
 
 GrcmRegistry::~GrcmRegistry()
 {
     close();
+}
+
+void GrcmRegistry::log(const std::string &message, const LOG_LEVEL level) const
+{
+    if (logger_ && level <= logger_->logLevel())
+        logger_->writeLine("[GrcmRegistry] " + message);
+}
+
+void GrcmRegistry::logSystemError(const char *operation, int id, int error) const
+{
+    std::ostringstream message;
+    message << operation << " failed: key=0x" << std::hex
+            << static_cast<uint32_t>(key_) << std::dec
+            << " shmid=" << id << " requested_size=" << sizeof(grcm_registry)
+            << " pid=" << ::getpid() << " uid=" << ::geteuid()
+            << " errno=" << error << " (" << std::strerror(error) << ")";
+    log(message.str());
 }
 
 bool GrcmRegistry::open(const bool createIfMissing)
@@ -57,24 +76,41 @@ bool GrcmRegistry::open(const bool createIfMissing)
 
     if (id < 0)
     {
-        if (!createIfMissing || errno != EEXIST)
+        const int error = errno;
+        if (!createIfMissing || error != EEXIST)
+        {
+            logSystemError("shmget(create)", id, error);
             return false;
+        }
 
         id = ::shmget(key_, 0, 0);
         if (id < 0)
+        {
+            logSystemError("shmget(existing/recreate)", id, errno);
             return false;
+        }
 
         void *existingBase = ::shmat(id, nullptr, 0);
         if (existingBase == reinterpret_cast<void *>(-1))
+        {
+            logSystemError("shmat(existing)", id, errno);
             return false;
+        }
 
         const auto *existing =
             static_cast<const grcm_registry *>(existingBase);
 
         struct shmid_ds status {};
-        const bool sizeOk =
-            ::shmctl(id, IPC_STAT, &status) == 0
-            && status.shm_segsz == sizeof(grcm_registry);
+        const int statResult = ::shmctl(id, IPC_STAT, &status);
+        if (statResult != 0)
+        {
+            const int error = errno;
+            logSystemError("shmctl(IPC_STAT)", id, error);
+            if (::shmdt(existingBase) != 0)
+                logSystemError("shmdt(after IPC_STAT failure)", id, errno);
+            return false;
+        }
+        const bool sizeOk = status.shm_segsz == sizeof(grcm_registry);
 
         const bool stale = !sizeOk
                            || existing->header.magic != GRCM_REGISTRY_MAGIC
@@ -82,23 +118,40 @@ bool GrcmRegistry::open(const bool createIfMissing)
                                   != GRCM_IPC_ABI_VERSION
                            || !processAlive(existing->header.owner_pid);
 
-        ::shmdt(existingBase);
+        const int32_t ownerPid = sizeOk ? existing->header.owner_pid : -1;
+        if (!sizeOk)
+            log("Existing segment size/stat mismatch: shmid=" + std::to_string(id)
+                + " size=" + std::to_string(status.shm_segsz));
+        if (::shmdt(existingBase) != 0)
+            logSystemError("shmdt(existing)", id, errno);
 
         if (!stale)
+        {
+            log("Registry already owned by a live process: owner_pid="
+                + std::to_string(ownerPid) + " shmid=" + std::to_string(id));
             return false;
+        }
+        log("Reclaiming stale/incompatible registry: shmid=" + std::to_string(id)
+            + " owner_pid=" + std::to_string(ownerPid), LOG_LEVEL::DX_WARN);
 
-        (void)::shmctl(id, IPC_RMID, nullptr);
+        if (::shmctl(id, IPC_RMID, nullptr) != 0)
+            logSystemError("shmctl(IPC_RMID)", id, errno);
 
         id = ::shmget(key_, size, IPC_CREAT | IPC_EXCL | 0666);
         if (id < 0)
+        {
+            logSystemError("shmget(existing/recreate)", id, errno);
             return false;
+        }
     }
 
     base_ = ::shmat(id, nullptr, 0);
     if (base_ == reinterpret_cast<void *>(-1))
     {
+        logSystemError("shmat(new)", id, errno);
         base_ = nullptr;
-        (void)::shmctl(id, IPC_RMID, nullptr);
+        if (::shmctl(id, IPC_RMID, nullptr) != 0)
+            logSystemError("shmctl(IPC_RMID)", id, errno);
         return false;
     }
 
@@ -118,7 +171,10 @@ bool GrcmRegistry::open(const bool createIfMissing)
 bool GrcmRegistry::initialize()
 {
     if (registry_ == nullptr)
+    {
+        log("initialize failed: registry is not attached");
         return false;
+    }
 
     std::memset(registry_, 0, sizeof(grcm_registry));
 
@@ -138,12 +194,14 @@ void GrcmRegistry::close()
 {
     if (base_ != nullptr)
     {
-        ::shmdt(base_);
+        if (::shmdt(base_) != 0)
+            logSystemError("shmdt(close)", shmId_, errno);
         base_ = nullptr;
     }
 
     if (owner_ && shmId_ >= 0)
-        (void)::shmctl(shmId_, IPC_RMID, nullptr);
+        if (::shmctl(shmId_, IPC_RMID, nullptr) != 0)
+            logSystemError("shmctl(close IPC_RMID)", shmId_, errno);
 
     shmId_ = -1;
     registry_ = nullptr;

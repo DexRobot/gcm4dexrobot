@@ -450,9 +450,13 @@ if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/GrcmRegistryTest.cxx")
     add_executable(GrcmRegistryTest
         tests/GrcmRegistryTest.cxx
         server/GrcmRegistry.cxx
+        utils/logger.cxx
+        utils/DateTimeUtils.cxx
     )
 
     target_include_directories(GrcmRegistryTest PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/utils
+        ${CMAKE_CURRENT_SOURCE_DIR}/common
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}/server
     )

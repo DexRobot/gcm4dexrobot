@@ -2210,7 +2210,7 @@ bool ECAdapter::start()
                    + " stale IPC segment(s)");
     }
 
-    registry = std::make_unique<GrcmRegistry>();
+    registry = std::make_unique<GrcmRegistry>(static_cast<key_t>(GRCM_REGISTRY_KEY), sharedLogger());
     if (!registry->open(true))
     {
         return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Environment,

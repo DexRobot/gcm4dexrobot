@@ -29,8 +29,7 @@ IConnAdapter::PTR IConnAdapter::createInstance(const std::string &interface, con
 
 IConnAdapter::IConnAdapter(const std::string &interface)
     : current_state(NOT_AVAILABLE), interface_name(interface)
-      , tx_logger(Logger::createInstance(Logger::Type::TX))
-      , rx_logger(Logger::createInstance(Logger::Type::RX))
+      , logger_(Logger::createInstance(Logger::Type::TX))
 {
 }
 
@@ -73,20 +72,20 @@ const std::string& IConnAdapter::latestErrorMessage() const
 
 void IConnAdapter::setTxLogLevel(const LOG_LEVEL level) const
 {
-    if (tx_logger != nullptr)
-        tx_logger->setLevel(level);
+    if (logger_ != nullptr)
+        logger_->setLevel(level);
 }
 
 void IConnAdapter::setRxLogLevel(const LOG_LEVEL level) const
 {
-    if (rx_logger != nullptr)
-        rx_logger->setLevel(level);
+    if (logger_ != nullptr)
+        logger_->setLevel(level);
 }
 
 void IConnAdapter::appendTxLog(const char* message, const LOG_LEVEL level) const
 {
-    if (tx_logger != nullptr && level <= tx_logger->logLevel())
-        tx_logger->writeLine(message);
+    if (logger_ != nullptr && level <= logger_->logLevel())
+        logger_->writeLine(std::string("[TX] ") + message);
 }
 
 void IConnAdapter::appendTxLog(const std::string& message, const LOG_LEVEL level) const
@@ -96,8 +95,8 @@ void IConnAdapter::appendTxLog(const std::string& message, const LOG_LEVEL level
 
 void IConnAdapter::appendRxLog(const char* message, const LOG_LEVEL level) const
 {
-    if (rx_logger != nullptr && level <= rx_logger->logLevel())
-        rx_logger->writeLine(message);
+    if (logger_ != nullptr && level <= logger_->logLevel())
+        logger_->writeLine(std::string("[RX] ") + message);
 }
 
 void IConnAdapter::appendRxLog(const std::string& message, const LOG_LEVEL level) const

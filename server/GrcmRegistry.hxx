@@ -11,6 +11,7 @@
 #pragma once
 
 #include "grcm_ipc.h"
+#include "logger.hxx"
 
 #include <sys/types.h>
 
@@ -30,7 +31,8 @@ namespace DexRobot
 class GrcmRegistry final
 {
 public:
-    explicit GrcmRegistry(key_t key = static_cast<key_t>(GRCM_REGISTRY_KEY));
+    explicit GrcmRegistry(key_t key = static_cast<key_t>(GRCM_REGISTRY_KEY),
+                          Logger::PTR logger = nullptr);
     ~GrcmRegistry();
 
     GrcmRegistry(const GrcmRegistry &) = delete;
@@ -54,6 +56,9 @@ public:
     void clear();
 
 private:
+    void log(const std::string &message, LOG_LEVEL level = LOG_LEVEL::DX_ERROR) const;
+    void logSystemError(const char *operation, int id, int error) const;
+    Logger::PTR logger_;
     bool initialize();
     grcm_group_info *find(const std::string &name);
     void beginWrite();
