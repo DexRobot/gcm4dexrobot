@@ -1,0 +1,501 @@
+{
+  "schema_version": 1,
+  "name": "SEEPIN Servo Driver",
+  "byte_order": "little",
+  "identity": {
+    "vendor_id": "0x00FF2000",
+    "product_id": "0x26483052",
+    "revision": "0x00020111"
+  },
+  "pdo": {
+    "input": {
+      "size_bytes": 18,
+      "fields": [
+        {
+          "index": "0x603F",
+          "subindex": 0,
+          "offset_bytes": 0,
+          "bit_length": 16,
+          "field": "Error code",
+          "type": "uint16",
+          "meaning": "Drive error code; 0 means no reported error."
+        },
+        {
+          "index": "0x6041",
+          "subindex": 0,
+          "offset_bytes": 2,
+          "bit_length": 16,
+          "field": "Statusword",
+          "type": "uint16",
+          "meaning": "DS402 drive state and flags. Basic state uses masks 0x006F / 0x004F; mode-specific bits require firmware confirmation.",
+          "states": [
+            {
+              "mask": "0x006F",
+              "value": "0x0021",
+              "meaning": "Ready to switch on"
+            },
+            {
+              "mask": "0x006F",
+              "value": "0x0023",
+              "meaning": "Switched on"
+            },
+            {
+              "mask": "0x006F",
+              "value": "0x0027",
+              "meaning": "Operation enabled"
+            },
+            {
+              "mask": "0x006F",
+              "value": "0x0007",
+              "meaning": "Quick stop active"
+            },
+            {
+              "mask": "0x006F",
+              "value": "0x000F",
+              "meaning": "Fault reaction active"
+            },
+            {
+              "mask": "0x004F",
+              "value": "0x0008",
+              "meaning": "Fault"
+            },
+            {
+              "mask": "0x004F",
+              "value": "0x0040",
+              "meaning": "Switch on disabled"
+            },
+            {
+              "mask": "0x004F",
+              "value": "0x0000",
+              "meaning": "Not ready to switch on"
+            }
+          ],
+          "bit_fields": [
+            {
+              "bit": 4,
+              "meaning": "Voltage enabled"
+            },
+            {
+              "bit": 7,
+              "meaning": "Warning"
+            },
+            {
+              "bit": 10,
+              "meaning": "Target reached"
+            },
+            {
+              "bit": 11,
+              "meaning": "Internal limit active"
+            },
+            {
+              "bit": 12,
+              "meaning": "Mode-specific; standard PP setpoint acknowledgement"
+            },
+            {
+              "bit": 13,
+              "meaning": "Mode-specific; standard PP following error; verify firmware"
+            }
+          ]
+        },
+        {
+          "index": "0x6061",
+          "subindex": 0,
+          "offset_bytes": 4,
+          "bit_length": 8,
+          "field": "Mode display",
+          "type": "int8",
+          "meaning": "Active operating-mode value; readback does not prove motion-mode support. PP is unsupported on this firmware.",
+          "enum": {
+            "0": "No mode indicated",
+            "1": "Profile Position (unsupported on this firmware)",
+            "3": "Profile Velocity",
+            "4": "Profile Torque",
+            "8": "CSP",
+            "9": "CSV",
+            "10": "CST",
+            "13": "PVT torque (library definition)",
+            "14": "PVT (library definition)",
+            "15": "Force (library definition)"
+          }
+        },
+        {
+          "index": "0x2000",
+          "subindex": 0,
+          "offset_bytes": 5,
+          "bit_length": 8,
+          "field": "Vendor-specific 0x2000",
+          "type": "uint8",
+          "meaning": "Vendor definition unknown; do not infer padding."
+        },
+        {
+          "index": "0x6064",
+          "subindex": 0,
+          "offset_bytes": 6,
+          "bit_length": 32,
+          "field": "Actual position",
+          "type": "int32",
+          "meaning": "Actual position; documentation/library indicates micrometres."
+        },
+        {
+          "index": "0x606C",
+          "subindex": 0,
+          "offset_bytes": 10,
+          "bit_length": 32,
+          "field": "Actual velocity",
+          "type": "int32",
+          "meaning": "Actual velocity; documentation/library indicates micrometres per second."
+        },
+        {
+          "index": "0x6077",
+          "subindex": 0,
+          "offset_bytes": 14,
+          "bit_length": 16,
+          "field": "Actual torque",
+          "type": "int16",
+          "meaning": "Actual torque; documentation/library indicates 0.1% rated units."
+        },
+        {
+          "index": "0x300A",
+          "subindex": 0,
+          "offset_bytes": 16,
+          "bit_length": 16,
+          "field": "Force sensor",
+          "type": "int16",
+          "meaning": "Force feedback; working library indicates N on force-equipped models."
+        }
+      ]
+    },
+    "output": {
+      "size_bytes": 16,
+      "fields": [
+        {
+          "index": "0x6060",
+          "subindex": 0,
+          "offset_bytes": 0,
+          "bit_length": 8,
+          "field": "Modes of operation",
+          "type": "int8",
+          "meaning": "Requested mode. Use only firmware-supported modes; PP is unsupported.",
+          "enum": {
+            "0": "No mode indicated",
+            "1": "Profile Position (unsupported on this firmware)",
+            "3": "Profile Velocity",
+            "4": "Profile Torque",
+            "8": "CSP",
+            "9": "CSV",
+            "10": "CST",
+            "13": "PVT torque (library definition)",
+            "14": "PVT (library definition)",
+            "15": "Force (library definition)"
+          }
+        },
+        {
+          "index": "0x2000",
+          "subindex": 0,
+          "offset_bytes": 1,
+          "bit_length": 8,
+          "field": "Vendor-specific 0x2000",
+          "type": "uint8",
+          "meaning": "Unknown vendor-specific command; preserve known-good value."
+        },
+        {
+          "index": "0x607A",
+          "subindex": 0,
+          "offset_bytes": 2,
+          "bit_length": 32,
+          "field": "Target position",
+          "type": "int32",
+          "meaning": "Target position; documentation/library indicates micrometres. Interpretation depends on mode."
+        },
+        {
+          "index": "0x60FF",
+          "subindex": 0,
+          "offset_bytes": 6,
+          "bit_length": 32,
+          "field": "Target velocity",
+          "type": "int32",
+          "meaning": "Target velocity; documentation/library indicates micrometres per second. Not interchangeable with 0x6081."
+        },
+        {
+          "index": "0x6071",
+          "subindex": 0,
+          "offset_bytes": 10,
+          "bit_length": 16,
+          "field": "Target torque",
+          "type": "int16",
+          "meaning": "Target torque; documentation/library indicates 0.1% rated units."
+        },
+        {
+          "index": "0x5001",
+          "subindex": 0,
+          "offset_bytes": 12,
+          "bit_length": 16,
+          "field": "Target force",
+          "type": "int16",
+          "meaning": "Target force; working library annotates 0.1% rated units. Confirm model support."
+        },
+        {
+          "index": "0x6040",
+          "subindex": 0,
+          "offset_bytes": 14,
+          "bit_length": 16,
+          "field": "Controlword",
+          "type": "uint16",
+          "meaning": "DS402 controlword; 0x0006 shutdown, 0x0007 switch on, 0x000F enable, 0x0002 quick stop, 0x0080 fault reset. Mode-specific bits require firmware support."
+        }
+      ]
+    }
+  },
+  "sdo": [
+    {
+      "index": "0x603F",
+      "subindex": 0,
+      "bit_length": 16,
+      "field": "Error code",
+      "type": "uint16",
+      "meaning": "Drive error code; 0 means no reported error.",
+      "access": "ro"
+    },
+    {
+      "index": "0x6041",
+      "subindex": 0,
+      "bit_length": 16,
+      "field": "Statusword",
+      "type": "uint16",
+      "meaning": "DS402 drive state and flags. Basic state uses masks 0x006F / 0x004F; mode-specific bits require firmware confirmation.",
+      "states": [
+        {
+          "mask": "0x006F",
+          "value": "0x0021",
+          "meaning": "Ready to switch on"
+        },
+        {
+          "mask": "0x006F",
+          "value": "0x0023",
+          "meaning": "Switched on"
+        },
+        {
+          "mask": "0x006F",
+          "value": "0x0027",
+          "meaning": "Operation enabled"
+        },
+        {
+          "mask": "0x006F",
+          "value": "0x0007",
+          "meaning": "Quick stop active"
+        },
+        {
+          "mask": "0x006F",
+          "value": "0x000F",
+          "meaning": "Fault reaction active"
+        },
+        {
+          "mask": "0x004F",
+          "value": "0x0008",
+          "meaning": "Fault"
+        },
+        {
+          "mask": "0x004F",
+          "value": "0x0040",
+          "meaning": "Switch on disabled"
+        },
+        {
+          "mask": "0x004F",
+          "value": "0x0000",
+          "meaning": "Not ready to switch on"
+        }
+      ],
+      "bit_fields": [
+        {
+          "bit": 4,
+          "meaning": "Voltage enabled"
+        },
+        {
+          "bit": 7,
+          "meaning": "Warning"
+        },
+        {
+          "bit": 10,
+          "meaning": "Target reached"
+        },
+        {
+          "bit": 11,
+          "meaning": "Internal limit active"
+        },
+        {
+          "bit": 12,
+          "meaning": "Mode-specific; standard PP setpoint acknowledgement"
+        },
+        {
+          "bit": 13,
+          "meaning": "Mode-specific; standard PP following error; verify firmware"
+        }
+      ],
+      "access": "ro"
+    },
+    {
+      "index": "0x6061",
+      "subindex": 0,
+      "bit_length": 8,
+      "field": "Mode display",
+      "type": "int8",
+      "meaning": "Active operating-mode value; readback does not prove motion-mode support. PP is unsupported on this firmware.",
+      "enum": {
+        "0": "No mode indicated",
+        "1": "Profile Position (unsupported on this firmware)",
+        "3": "Profile Velocity",
+        "4": "Profile Torque",
+        "8": "CSP",
+        "9": "CSV",
+        "10": "CST",
+        "13": "PVT torque (library definition)",
+        "14": "PVT (library definition)",
+        "15": "Force (library definition)"
+      },
+      "access": "ro"
+    },
+    {
+      "index": "0x6064",
+      "subindex": 0,
+      "bit_length": 32,
+      "field": "Actual position",
+      "type": "int32",
+      "meaning": "Actual position; documentation/library indicates micrometres.",
+      "access": "ro"
+    },
+    {
+      "index": "0x606C",
+      "subindex": 0,
+      "bit_length": 32,
+      "field": "Actual velocity",
+      "type": "int32",
+      "meaning": "Actual velocity; documentation/library indicates micrometres per second.",
+      "access": "ro"
+    },
+    {
+      "index": "0x6077",
+      "subindex": 0,
+      "bit_length": 16,
+      "field": "Actual torque",
+      "type": "int16",
+      "meaning": "Actual torque; documentation/library indicates 0.1% rated units.",
+      "access": "ro"
+    },
+    {
+      "index": "0x300A",
+      "subindex": 0,
+      "bit_length": 16,
+      "field": "Force sensor",
+      "type": "int16",
+      "meaning": "Force feedback; working library indicates N on force-equipped models.",
+      "access": "ro"
+    },
+    {
+      "index": "0x6060",
+      "subindex": 0,
+      "bit_length": 8,
+      "field": "Modes of operation",
+      "type": "int8",
+      "meaning": "Requested mode. Use only firmware-supported modes; PP is unsupported.",
+      "enum": {
+        "0": "No mode indicated",
+        "1": "Profile Position (unsupported on this firmware)",
+        "3": "Profile Velocity",
+        "4": "Profile Torque",
+        "8": "CSP",
+        "9": "CSV",
+        "10": "CST",
+        "13": "PVT torque (library definition)",
+        "14": "PVT (library definition)",
+        "15": "Force (library definition)"
+      },
+      "access": "rw"
+    },
+    {
+      "index": "0x607A",
+      "subindex": 0,
+      "bit_length": 32,
+      "field": "Target position",
+      "type": "int32",
+      "meaning": "Target position; documentation/library indicates micrometres. Interpretation depends on mode.",
+      "access": "rw"
+    },
+    {
+      "index": "0x60FF",
+      "subindex": 0,
+      "bit_length": 32,
+      "field": "Target velocity",
+      "type": "int32",
+      "meaning": "Target velocity; documentation/library indicates micrometres per second. Not interchangeable with 0x6081.",
+      "access": "rw"
+    },
+    {
+      "index": "0x6071",
+      "subindex": 0,
+      "bit_length": 16,
+      "field": "Target torque",
+      "type": "int16",
+      "meaning": "Target torque; documentation/library indicates 0.1% rated units.",
+      "access": "rw"
+    },
+    {
+      "index": "0x5001",
+      "subindex": 0,
+      "bit_length": 16,
+      "field": "Target force",
+      "type": "int16",
+      "meaning": "Target force; working library annotates 0.1% rated units. Confirm model support.",
+      "access": "rw"
+    },
+    {
+      "index": "0x6040",
+      "subindex": 0,
+      "bit_length": 16,
+      "field": "Controlword",
+      "type": "uint16",
+      "meaning": "DS402 controlword; 0x0006 shutdown, 0x0007 switch on, 0x000F enable, 0x0002 quick stop, 0x0080 fault reset. Mode-specific bits require firmware support.",
+      "access": "rw"
+    },
+    {
+      "index": "0x6081",
+      "subindex": 0,
+      "bit_length": 32,
+      "field": "Profile velocity",
+      "type": "uint32",
+      "meaning": "Standard PP profile velocity; PP unsupported on this firmware.",
+      "access": "rw"
+    },
+    {
+      "index": "0x6083",
+      "subindex": 0,
+      "bit_length": 32,
+      "field": "Profile acceleration",
+      "type": "uint32",
+      "meaning": "Profile acceleration; units undocumented in supplied manual.",
+      "access": "rw"
+    },
+    {
+      "index": "0x6084",
+      "subindex": 0,
+      "bit_length": 32,
+      "field": "Profile deceleration",
+      "type": "uint32",
+      "meaning": "Profile deceleration; units undocumented in supplied manual.",
+      "access": "rw"
+    },
+    {
+      "index": "0x60F4",
+      "subindex": 0,
+      "bit_length": 32,
+      "field": "Following error",
+      "type": "int32",
+      "meaning": "Following error actual value; firmware may return an empty response.",
+      "access": "ro"
+    }
+  ],
+  "notes": [
+    "PDO layout verified by live SDO mapping reads. Descriptions from previous GUI and libdexhand021pro; vendor-specific behavior needs firmware confirmation.",
+    "User reports PP is unsupported on this firmware. A mode value/readback does not establish support.",
+    "Units from supplied documentation/library; verify against matching firmware. No automatic control commands are generated."
+  ]
+}

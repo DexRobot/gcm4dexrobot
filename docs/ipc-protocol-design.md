@@ -4,8 +4,8 @@
 **Status:** Implemented public contract: fixed-key discovery, public manifest
 prefix, protobuf descriptor, C ABI client library, client output PDO ring, and
 runtime layout Option A (W0–W5: `config/gcm4dr.ini` installed to
-`/etc/dexrobot/gcm4dr.ini`). Dynamic slot strides (Option B) and W6–W7 remain
-pending. See `docs/grcm-ipc-abi.md` and `docs/runtime-layout-status.md`.
+`/etc/dexrobot/gcm4dr.ini`). Dynamic slot strides (Option B) and W6 remain pending; W7 core matrix is done
+(see the runtime status document). See `docs/grcm-ipc-abi.md` and `docs/runtime-layout-status.md`.
 **Scope:** Runtime-configurable shared-memory queue depths/entry sizes, and
 whether Google Protobuf is a suitable protocol layer.
 
@@ -284,3 +284,13 @@ The authoritative public contract is `docs/grcm-ipc-abi.md`. Summary:
   `/usr/share` (the active unit also goes to `/etc/systemd/system`).
 
 The earlier rendezvous-file design described in this document is superseded.
+
+## Current client implementation note (2026-12-01)
+
+The evaluation above is a design history. Current ABI 1 / data layout 6 uses a
+protobuf SegmentDescriptor and native synchronized PDO/SDO rings, plus mmap FoE
+images. [Python/Java examples](../examples/grcm_cli/README.md) use generated
+protobuf bindings and the public C client library, rather than implementing
+native locks in each language. GUI JSON device schemas describe payload
+semantics and do not turn ring slots into protobuf messages or override active
+PDO mappings. See the [schema convention](tools/client/device-schema-convention.md).

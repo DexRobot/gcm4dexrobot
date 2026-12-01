@@ -17,9 +17,15 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDir>
+#include <QDialog>
 #include <QDockWidget>
 #include <QTextCursor>
 #include <QFileDialog>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QMap>
 #include <QFont>
 #include <QFontDatabase>
 #include <QFormLayout>
@@ -28,6 +34,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -74,34 +81,6 @@ struct SlaveInfo
     quint16 outOffset = 0;
     quint16 outLength = 0;
 };
-
-struct CoeObject
-{
-    quint16 index;
-    quint8  subindex;
-    const char *label;
-};
-
-constexpr std::array<CoeObject, 18> kCoeObjects{{
-    {0x1000, 0, "0x1000:0 Device type"},
-    {0x1001, 0, "0x1001:0 Error register"},
-    {0x1018, 0, "0x1018:0 Identity entries"},
-    {0x1018, 1, "0x1018:1 Vendor ID"},
-    {0x1018, 2, "0x1018:2 Product code"},
-    {0x1018, 3, "0x1018:3 Revision"},
-    {0x1018, 4, "0x1018:4 Serial number"},
-    {0x1C12, 0, "0x1C12:0 RxPDO assign count"},
-    {0x1C13, 0, "0x1C13:0 TxPDO assign count"},
-    {0x6040, 0, "0x6040:0 Device controlword (SDO readback)"},
-    {0x6041, 0, "0x6041:0 Device statusword (SDO readback)"},
-    {0x6060, 0, "0x6060:0 Requested mode (SDO readback)"},
-    {0x6061, 0, "0x6061:0 Active mode (SDO readback)"},
-    {0x607A, 0, "0x607A:0 Target position (SDO readback)"},
-    {0x6081, 0, "0x6081:0 PP profile velocity"},
-    {0x6083, 0, "0x6083:0 Profile acceleration"},
-    {0x6084, 0, "0x6084:0 Profile deceleration"},
-    {0x60F4, 0, "0x60F4:0 Following error actual value"},
-}};
 
 struct InputMapping
 {
@@ -276,6 +255,26 @@ private:
         return page;
     }
 
+    QPlainTextEdit *addMappingWindow(QWidget *parent, QVBoxLayout *layout,
+                                     const QString &title)
+    {
+        auto *dialog = new QDialog(this);
+        dialog->setWindowTitle(title);
+        dialog->resize(800, 500);
+        auto *dialogLayout = new QVBoxLayout(dialog);
+        auto *view = makeHexView(dialog, true);
+        dialogLayout->addWidget(view);
+        auto *button = new QPushButton("Show " + title, parent);
+        layout->addWidget(button);
+        connect(button, &QPushButton::clicked, this, [dialog]
+        {
+            dialog->show();
+            dialog->raise();
+            dialog->activateWindow();
+        });
+        return view;
+    }
+
     QWidget *buildPdoTab()
     {
         auto *page = new QWidget(this);
@@ -292,18 +291,30 @@ private:
         infoRow->addWidget(pausePdo_);
         layout->addLayout(infoRow);
 
+        auto *slaveFilter = new QLineEdit(page);
+        slaveFilter->setPlaceholderText("Filter slaves by number, name, vendor or product; Ctrl/Shift selects multiple nodes");
+        layout->addWidget(slaveFilter);
+        pdoNodes_ = new QListWidget(page);
+        pdoNodes_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        pdoNodes_->setMaximumHeight(110);
+        layout->addWidget(pdoNodes_);
+        connect(slaveFilter, &QLineEdit::textChanged, this, [this](const QString &text)
+        {
+            for (int row = 0; row < pdoNodes_->count(); ++row)
+                pdoNodes_->item(row)->setHidden(!pdoNodes_->item(row)->data(Qt::UserRole + 1).toString().contains(text, Qt::CaseInsensitive));
+            applyPdoSelection();
+        });
+        connect(pdoNodes_, &QListWidget::itemSelectionChanged, this,
+                [this] { applyPdoSelection(); });
         auto *pdoPanels = new QSplitter(Qt::Vertical, page);
         pdoPanels->setChildrenCollapsible(false);
-        auto *split = new QSplitter(Qt::Vertical, pdoPanels);
+        auto *split = new QSplitter(Qt::Horizontal, pdoPanels);
         split->setChildrenCollapsible(false);
         split->setHandleWidth(8);
 
         auto *inputGroup = new QGroupBox("PDO input image (server -> client)", split);
         auto *inputLayout = new QVBoxLayout(inputGroup);
-        auto *inputSplit = new QSplitter(Qt::Horizontal, inputGroup);
-        inputSplit->setChildrenCollapsible(false);
-        inputSplit->setHandleWidth(8);
-        pdoInputTable_ = new QTableWidget(0, 4, inputSplit);
+        pdoInputTable_ = new QTableWidget(0, 4, inputGroup);
         pdoInputTable_->setHorizontalHeaderLabels({"Object", "Index", "Bytes", "Meaning"});
         pdoInputTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
         pdoInputTable_->verticalHeader()->setVisible(false);
@@ -317,25 +328,19 @@ private:
         pdoInputTable_->horizontalHeader()->setFont(inputHeaderFont);
         for (int column = 0; column < 4; ++column)
             pdoInputTable_->horizontalHeaderItem(column)->setFont(inputHeaderFont);
-        pdoInputMapping_ = makeHexView(inputSplit, true);
-        inputSplit->addWidget(pdoInputTable_);
-        inputSplit->addWidget(pdoInputMapping_);
-        inputSplit->setStretchFactor(0, 1);
-        inputSplit->setStretchFactor(1, 1);
-        inputLayout->addWidget(inputSplit, 1);
+        inputLayout->addWidget(pdoInputTable_, 1);
+        pdoInputMapping_ = addMappingWindow(inputGroup, inputLayout,
+                                           "Active TxPDO mapping");
 
         auto *outputGroup = new QGroupBox("PDO output image (client -> server)", split);
         auto *outputLayout = new QVBoxLayout(outputGroup);
-        auto *outputSplit = new QSplitter(Qt::Horizontal, outputGroup);
-        outputSplit->setChildrenCollapsible(false);
-        outputSplit->setHandleWidth(8);
-        pdoOutputTable_ = new QTableWidget(0, 3, outputSplit);
-        pdoOutputTable_->setHorizontalHeaderLabels({"Object", "Index", "Value"});
+        pdoOutputTable_ = new QTableWidget(0, 4, outputGroup);
+        pdoOutputTable_->setHorizontalHeaderLabels({"Object", "Index", "Value", "Comment"});
         QFont headerFont = pdoOutputTable_->font();
         headerFont.setBold(true);
         pdoOutputTable_->horizontalHeader()->setFont(headerFont);
         pdoOutputTable_->verticalHeader()->setFont(headerFont);
-        for (int column = 0; column < 3; ++column)
+        for (int column = 0; column < 4; ++column)
             pdoOutputTable_->horizontalHeaderItem(column)->setFont(headerFont);
         pdoOutputTable_->horizontalHeader()->setStretchLastSection(false);
         pdoOutputTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
@@ -343,17 +348,24 @@ private:
         pdoOutputTable_->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         pdoOutputTable_->setWordWrap(false);
         pdoOutputTable_->verticalHeader()->setVisible(false);
-        outputSplit->addWidget(pdoOutputTable_);
-        pdoOutputMapping_ = makeHexView(outputSplit, true);
-        outputSplit->addWidget(pdoOutputMapping_);
-        outputSplit->setStretchFactor(0, 1);
-        outputSplit->setStretchFactor(1, 1);
-        outputLayout->addWidget(outputSplit, 1);
+        auto *outputBody = new QHBoxLayout();
+        outputBody->addWidget(pdoOutputTable_, 1);
+        auto *controls = new QWidget(outputGroup);
+        controls->setMaximumWidth(210);
+        auto *controlLayout = new QVBoxLayout(controls);
+        controlLayout->setContentsMargins(0, 0, 0, 0);
+        outputBody->addWidget(controls);
+        outputLayout->addLayout(outputBody, 1);
+        pdoOutputMapping_ = addMappingWindow(controls, controlLayout,
+                                            "Active RxPDO mapping");
+        split->setStretchFactor(0, 3);
+        split->setStretchFactor(1, 7);
+        split->setSizes({360, 840});
         connect(pdoOutputTable_, &QTableWidget::cellChanged, this,
                 [this](int, int) { refreshOutputMappingValues(); });
 
-        auto *sendRow = new QHBoxLayout();
-        sendRow->addWidget(new QLabel("Slave mask (hex, 0 = all):", outputGroup));
+        auto *sendRow = new QVBoxLayout();
+        sendRow->addWidget(new QLabel("Slave mask (hex, 0 = selected):", outputGroup));
         pdoMask_ = new QLineEdit("0x0", outputGroup);
         pdoMask_->setMaximumWidth(140);
         sendRow->addWidget(pdoMask_);
@@ -365,23 +377,13 @@ private:
         sendRow->addWidget(sendFull);
         sendRow->addWidget(useLatest);
         sendRow->addWidget(zero);
-        auto *readDrive = new QPushButton("Read drive / PP parameters", outputGroup);
-        readDrive->setToolTip("Read-only SDO diagnostics for the slave selected in CoE / IO Map.");
-        sendRow->addWidget(readDrive);
-        connect(readDrive, &QPushButton::clicked, this, [this] { readCoeInfo(); });
-        sendRow->addStretch(1);
-        outputLayout->addLayout(sendRow);
-        auto *ppHelp = new QLabel(
-            "PP: 0x000F enables operation; bit 4 is the new-setpoint trigger. "
-            "Standard PP uses 0x6081 profile velocity and 0x6083/0x6084 acceleration/deceleration. "
-            "Verify firmware support and profile values before triggering motion.", outputGroup);
-        ppHelp->setWordWrap(true);
-        outputLayout->addWidget(ppHelp);
+        controlLayout->addLayout(sendRow);
         driveReadback_ = new QPlainTextEdit(outputGroup);
         driveReadback_->setReadOnly(true);
-        driveReadback_->setMaximumHeight(110);
-        driveReadback_->setPlaceholderText("Read drive / PP parameters for timestamped device SDO readback.");
-        outputLayout->addWidget(driveReadback_);
+        driveReadback_->setMinimumHeight(80);
+        driveReadback_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        driveReadback_->setPlaceholderText("Device SDO readback appears here after Read CoE info.");
+        controlLayout->addWidget(driveReadback_, 1);
 
         connect(sendFull, &QPushButton::clicked, this,
                 [this] { sendFullOutput(); });
@@ -507,6 +509,22 @@ private:
 
         layout->addWidget(formBox);
 
+        auto *schemaBox = new QGroupBox("SDO schema description", page);
+        auto *schemaLayout = new QVBoxLayout(schemaBox);
+        sdoSchemaView_ = makeHexView(schemaBox, true);
+        sdoSchemaView_->setMaximumHeight(200);
+        schemaLayout->addWidget(sdoSchemaView_);
+        layout->addWidget(schemaBox);
+        connect(sdoSlaveCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
+                this, [this](int) { updateSdoSchemaDescription(); });
+        connect(sdoIndex_, &QLineEdit::textChanged, this,
+                [this](const QString &) { updateSdoSchemaDescription(); });
+        connect(sdoSub_, QOverload<int>::of(&QSpinBox::valueChanged),
+                this, [this](int) { updateSdoSchemaDescription(); });
+        connect(sdoComplete_, &QCheckBox::toggled, this,
+                [this](bool) { updateSdoSchemaDescription(); });
+        updateSdoSchemaDescription();
+
         auto *resultBox = new QGroupBox("Result", page);
         auto *resultLayout = new QVBoxLayout(resultBox);
         sdoStatusLabel_ = new QLabel("No transfer yet.", resultBox);
@@ -564,19 +582,12 @@ private:
 
         auto *coeGroup = new QGroupBox("CoE information", lower);
         auto *coeLayout = new QVBoxLayout(coeGroup);
-        coeTable_ = new QTableWidget(
-            static_cast<int>(kCoeObjects.size()), 2, coeGroup);
+        coeTable_ = new QTableWidget(0, 2, coeGroup);
         coeTable_->setHorizontalHeaderLabels(
             QStringList() << "Object" << "Value");
         coeTable_->horizontalHeader()->setStretchLastSection(true);
         coeTable_->verticalHeader()->setVisible(false);
         coeTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        for (int row = 0; row < static_cast<int>(kCoeObjects.size()); ++row)
-        {
-            coeTable_->setItem(row, 0,
-                               new QTableWidgetItem(kCoeObjects[row].label));
-            coeTable_->setItem(row, 1, new QTableWidgetItem("-"));
-        }
         coeLayout->addWidget(coeTable_);
         lower->addWidget(coeGroup);
 
@@ -797,25 +808,24 @@ private:
         setConnectedState(false);
         lastFrameValid_ = false;
         inputMappings_.clear();
+        slaveSchemas_.clear();
         mappingReport_->clear();
         outputImage_.clear();
         slaves_.clear();
+        pdoNodes_->clear();
         pdoSlaveCombo_->clear();
         sdoSlaveCombo_->clear();
         coeSlaveCombo_->clear();
         slaveTable_->setRowCount(0);
         ioMapTable_->setRowCount(0);
-        for (int row = 0; row < static_cast<int>(kCoeObjects.size()); ++row)
-        {
-            if (coeTable_->item(row, 1) != nullptr)
-                coeTable_->item(row, 1)->setText("-");
-        }
+        coeTable_->setRowCount(0);
         coeLog_->setRowCount(0);
         esiPreview_->clear();
         descriptorView_->clear();
         pdoInputTable_->setRowCount(0);
         pdoInputMapping_->clear();
         driveReadback_->clear();
+        driveReadbacks_.clear();
         slaveInputView_->clear();
         pdoOutputTable_->setRowCount(0);
         slaveOutputEdit_->clear();
@@ -832,6 +842,7 @@ private:
         outputImage_ = QByteArray(outputLength_, '\0');
         lastFrameValid_ = false;
         inputMappings_.clear();
+        slaveSchemas_.clear();
         mappingReport_->clear();
 
         slaves_.clear();
@@ -851,6 +862,7 @@ private:
             slaves_.push_back(slave);
         }
 
+        pdoNodes_->clear();
         pdoSlaveCombo_->clear();
         sdoSlaveCombo_->clear();
         coeSlaveCombo_->clear();
@@ -863,6 +875,31 @@ private:
                     .arg(slave.type.isEmpty() ? "?" : slave.type)
                     .arg(hex32(slave.vendor), hex32(slave.product));
             pdoSlaveCombo_->addItem(label, i);
+            auto *node = new QListWidgetItem(pdoNodes_);
+            node->setData(Qt::UserRole, slaves_[i].slave);
+            node->setData(Qt::UserRole + 1, label);
+            node->setData(Qt::AccessibleTextRole, label);
+            node->setSelected(i == 0);
+            auto *nodeWidget = new QWidget(pdoNodes_);
+            auto *nodeLayout = new QHBoxLayout(nodeWidget);
+            nodeLayout->setContentsMargins(6, 2, 6, 2);
+            auto *nodeLabel = new QLabel(label, nodeWidget);
+            nodeLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+            auto *loadSchema = new QPushButton("Load Schema", nodeWidget);
+            nodeLayout->addWidget(loadSchema);
+            nodeLayout->addWidget(nodeLabel, 1);
+            // Only the label paints text; selected-item rendering must not
+            // draw another copy behind the row widget.
+            node->setSizeHint(nodeWidget->sizeHint());
+            pdoNodes_->setItemWidget(node, nodeWidget);
+            connect(loadSchema, &QPushButton::clicked, this,
+                    [this, slaveNumber = slave.slave]
+            {
+                const QString path = QFileDialog::getOpenFileName(
+                    this, QString("Load Schema — slave %1").arg(slaveNumber),
+                    QString(), "GCM schema (*.json)");
+                if (!path.isEmpty()) loadSlaveSchema(slaveNumber, path);
+            });
             sdoSlaveCombo_->addItem(label, i);
             coeSlaveCombo_->addItem(label, i);
         }
@@ -930,11 +967,7 @@ private:
             }
         }
 
-        for (int row = 0; row < static_cast<int>(kCoeObjects.size()); ++row)
-        {
-            if (coeTable_->item(row, 1) != nullptr)
-                coeTable_->item(row, 1)->setText("-");
-        }
+        coeTable_->setRowCount(0);
         coeLog_->setRowCount(0);
         esiPreview_->clear();
 
@@ -995,6 +1028,214 @@ private:
         updateIoMapLive();
     }
 
+    void updateSdoSchemaDescription()
+    {
+        if (!sdoSchemaView_) return;
+        const int selected = sdoSlaveCombo_->currentIndex() < 0
+            ? -1 : sdoSlaveCombo_->currentData().toInt();
+        if (selected < 0 || selected >= static_cast<int>(slaves_.size()))
+        { sdoSchemaView_->setPlainText("Select a connected slave."); return; }
+        const auto schema = slaveSchemas_.value(slaves_[selected].slave);
+        if (schema.isEmpty())
+        { sdoSchemaView_->setPlainText("Load a schema for this slave using Load Schema on the PDO page."); return; }
+        bool ok = false;
+        const uint index = sdoIndex_->text().trimmed().toUInt(&ok, 0);
+        if (!ok || index > 65535)
+        { sdoSchemaView_->setPlainText("Enter a valid object index."); return; }
+        for (const auto &value : schema.value("sdo").toArray())
+        {
+            const auto field = value.toObject();
+            if (field.value("index").toString().toUInt(nullptr, 0) != index
+                || field.value("subindex").toInt() != sdoSub_->value()) continue;
+            QString text = QString("%1 — %2:%3\nType: %4 (%5 bits)    Access: %6\n%7")
+                .arg(field.value("field").toString(), field.value("index").toString())
+                .arg(sdoSub_->value()).arg(field.value("type").toString())
+                .arg(field.value("bit_length").toInt()).arg(field.value("access").toString(),
+                    field.value("meaning").toString());
+            if (field.contains("unit")) text += "\nUnit: " + field.value("unit").toString();
+            if (field.contains("scale")) text += QString("\nScale: %1").arg(field.value("scale").toDouble());
+            for (const QString key : {QString("enum"), QString("bit_fields"), QString("states")})
+                if (field.contains(key))
+                {
+                    const auto metadata = field.value(key);
+                    text += "\n" + key + ": " + QString::fromUtf8(metadata.isArray()
+                        ? QJsonDocument(metadata.toArray()).toJson(QJsonDocument::Indented)
+                        : QJsonDocument(metadata.toObject()).toJson(QJsonDocument::Indented));
+                }
+            if (sdoComplete_->isChecked())
+                text += "\nComplete access selected: this description covers one subentry, not the complete record payload.";
+            sdoSchemaView_->setPlainText(text);
+            return;
+        }
+        sdoSchemaView_->setPlainText("No SDO description for this index/subindex in the loaded schema.");
+    }
+
+    QJsonObject schemaField(const InputMapping &entry) const
+    {
+        const auto schema = slaveSchemas_.value(entry.slave);
+        const auto fields = schema.value("pdo").toObject()
+            .value(entry.output ? "output" : "input").toObject().value("fields").toArray();
+        for (const auto &value : fields)
+        {
+            const auto field = value.toObject();
+            if (field.value("index").toString().toUInt(nullptr, 0) == entry.index
+                && field.value("subindex").toInt() == entry.subindex)
+                return field;
+        }
+        return {};
+    }
+
+    void loadSlaveSchema(int slaveNumber, const QString &path)
+    {
+        QFile file(path);
+        auto reject = [this](const QString &reason)
+        { QMessageBox::warning(this, "Invalid schema", reason); };
+        if (!file.open(QIODevice::ReadOnly)) { reject(file.errorString()); return; }
+        if (file.size() > 4 * 1024 * 1024) { reject("Schema exceeds 4 MiB."); return; }
+        QJsonParseError error;
+        const auto doc = QJsonDocument::fromJson(file.readAll(), &error);
+        if (error.error != QJsonParseError::NoError || !doc.isObject())
+        { reject("Invalid JSON: " + error.errorString()); return; }
+        const auto root = doc.object();
+        if (root.value("schema_version").toInt() != 1 || root.value("byte_order") != "little"
+            || !root.value("pdo").isObject() || !root.value("sdo").isArray())
+        { reject("Requires schema_version 1, little byte order, pdo object and sdo array."); return; }
+        const SlaveInfo *slave = nullptr;
+        for (const auto &candidate : slaves_) if (candidate.slave == slaveNumber) slave = &candidate;
+        if (!slave) return;
+        const auto identity = root.value("identity").toObject();
+        const QStringList keys{"vendor_id", "product_id", "revision"};
+        const quint32 expected[]{slave->vendor, slave->product, slave->revision};
+        for (int i = 0; i < 3; ++i)
+        {
+            bool ok = false;
+            const auto number = identity.value(keys[i]).toString().toUInt(&ok, 0);
+            if (!ok || number != expected[i]) { reject("Device identity mismatch: " + keys[i]); return; }
+        }
+        QMap<QString, int> widths{{"int8",8},{"uint8",8},{"int16",16},{"uint16",16},
+            {"int32",32},{"uint32",32},{"int64",64},{"uint64",64}};
+        auto validField = [&widths](const QJsonObject &f)
+        {
+            bool ok = false;
+            const auto index = f.value("index").toString().toUInt(&ok, 0);
+            const int sub = f.value("subindex").toInt(-1);
+            return ok && index <= 65535 && sub >= 0 && sub <= 255
+                && f.value("subindex").toDouble() == sub
+                && !f.value("field").toString().isEmpty() && !f.value("meaning").toString().isEmpty()
+                && widths.contains(f.value("type").toString())
+                && widths.value(f.value("type").toString()) == f.value("bit_length").toDouble();
+        };
+        for (const QString direction : {QString("input"), QString("output")})
+        {
+            const bool output = direction == "output";
+            const auto block = root.value("pdo").toObject().value(direction).toObject();
+            const int size = output ? slave->outLength : slave->inLength;
+            if (block.value("size_bytes").toDouble(-1) != size || !block.value("fields").isArray())
+            { reject(direction + " size differs from active slave mapping."); return; }
+            int offset = 0, matched = 0, active = 0;
+            QMap<QString, bool> seen;
+            for (const auto &entry : inputMappings_) if (entry.slave == slaveNumber && entry.output == output) ++active;
+            for (const auto &value : block.value("fields").toArray())
+            {
+                const auto f = value.toObject();
+                const QString key = f.value("index").toString().toLower() + ":" + QString::number(f.value("subindex").toInt());
+                if (!validField(f) || seen.contains(key) || f.value("offset_bytes").toDouble(-1) != offset)
+                { reject(direction + " contains invalid, duplicate or non-contiguous fields."); return; }
+                seen[key] = true;
+                bool found = false;
+                for (const auto &entry : inputMappings_)
+                    if (entry.slave == slaveNumber && entry.output == output
+                        && entry.index == f.value("index").toString().toUInt(nullptr, 0)
+                        && entry.subindex == f.value("subindex").toInt()
+                        && entry.bitLength == f.value("bit_length").toInt()
+                        && entry.bitOffset == (offset + (output ? slave->outOffset : slave->inOffset)) * 8)
+                        found = true;
+                if (!found) { reject("Read CoE info first; schema must match active PDO entries exactly."); return; }
+                ++matched;
+                offset += f.value("bit_length").toInt() / 8;
+            }
+            if (offset != size || matched != active) { reject("Incomplete PDO schema."); return; }
+        }
+        QMap<QString, bool> sdoSeen;
+        for (const auto &value : root.value("sdo").toArray())
+        {
+            const auto f = value.toObject();
+            const auto access = f.value("access").toString();
+            const QString key = QString::number(f.value("index").toString().toUInt(nullptr, 0)) + ":" + QString::number(f.value("subindex").toInt());
+            if (!validField(f) || (access != "ro" && access != "rw" && access != "wo") || sdoSeen.contains(key))
+            { reject("Invalid or duplicate SDO description."); return; }
+            sdoSeen[key] = true;
+        }
+        // Preserve edits while replacing only descriptions.
+        QByteArray image; QString reason;
+        if (!readOutputTable(image, reason)) image = outputImage_;
+        slaveSchemas_[slaveNumber] = root;
+        updateSdoSchemaDescription();
+        populateOutputTable(image);
+        if (lastFrameValid_) updateInputTable(lastFrame_.inputs, lastFrame_.input_length);
+        resizePdoColumns();
+        statusBar()->showMessage(QString("Loaded schema for slave %1 (%2 SDO descriptions)")
+            .arg(slaveNumber).arg(root.value("sdo").toArray().size()), 5000);
+    }
+
+    bool pdoSlaveSelected(int slave) const
+    {
+        for (int row = 0; row < pdoNodes_->count(); ++row)
+        {
+            const auto *item = pdoNodes_->item(row);
+            if (item->data(Qt::UserRole).toInt() == slave)
+                return item->isSelected() && !item->isHidden();
+        }
+        return false;
+    }
+
+    quint64 selectedPdoMask() const
+    {
+        quint64 mask = 0;
+        for (const auto &slave : slaves_)
+            if (slave.slave >= 1 && slave.slave <= 64 && pdoSlaveSelected(slave.slave))
+                mask |= quint64{1} << (slave.slave - 1);
+        return mask;
+    }
+
+    void resizePdoColumns()
+    {
+        pdoInputTable_->resizeColumnsToContents();
+        pdoOutputTable_->resizeColumnsToContents();
+    }
+
+    void refreshDriveReadback()
+    {
+        if (!driveReadback_) return;
+        QStringList reports;
+        for (const auto &slave : slaves_)
+            if (pdoSlaveSelected(slave.slave))
+                reports << driveReadbacks_.value(slave.slave,
+                    QString("Slave %1: no SDO readback yet. Select this slave in CoE / IO Map and click Read CoE info.")
+                        .arg(slave.slave));
+        if (reports.isEmpty()) reports << "No visible slave selected.";
+        const QString text = reports.join("\n\n");
+        if (driveReadback_->toPlainText() != text) driveReadback_->setPlainText(text);
+    }
+
+    void applyPdoSelection()
+    {
+        if (!pdoInputTable_ || !pdoOutputTable_) return;
+        refreshDriveReadback();
+        int row = 0;
+        for (const auto &entry : inputMappings_)
+            if (!entry.output)
+            {
+                if (row < pdoInputTable_->rowCount())
+                    pdoInputTable_->setRowHidden(row, !pdoSlaveSelected(entry.slave));
+                ++row;
+            }
+        for (int i = 0; i < static_cast<int>(outputRows_.size()); ++i)
+            pdoOutputTable_->setRowHidden(i, !pdoSlaveSelected(outputRows_[i].slave));
+        if (lastFrameValid_)
+            pdoInputMapping_->setPlainText(mappedFields(lastFrame_.inputs, lastFrame_.input_length, false));
+    }
+
     int selectedSlaveIndex() const
     {
         if (pdoSlaveCombo_ == nullptr)
@@ -1052,6 +1293,7 @@ private:
     {
         updateSelectedInput();
         updateSelectedOutput();
+        refreshDriveReadback();
     }
 
     bool parseFullOutput(QByteArray &out)
@@ -1101,6 +1343,13 @@ private:
             return;
         }
 
+        const quint64 selectedMask = selectedPdoMask();
+        mask = mask == 0 ? selectedMask : mask & selectedMask;
+        if (mask == 0)
+        {
+            statusBar()->showMessage("Select at least one visible slave to send outputs.", 4000);
+            return;
+        }
         grcm_pdo_output command{};
         command.slave_mask = mask;
         command.output_length = static_cast<uint16_t>(output.size());
@@ -1381,13 +1630,17 @@ private:
         const uint32_t timeout = static_cast<uint32_t>(sdoTimeout_->value());
 
         std::vector<grcm_sdo_request> requests;
-        requests.reserve(kCoeObjects.size());
-        for (const CoeObject &object : kCoeObjects)
+        QStringList labels;
+        for (const auto &value : slaveSchemas_.value(slave).value("sdo").toArray())
         {
             grcm_sdo_request request{};
             request.slave = slave;
-            request.index = object.index;
-            request.subindex = object.subindex;
+            const auto field = value.toObject();
+            if (field.value("access").toString() == "wo" || field.value("deprecated").toBool()) continue;
+            request.index = field.value("index").toString().toUInt(nullptr, 0);
+            request.subindex = field.value("subindex").toInt();
+            labels << QString("%1:%2 %3").arg(field.value("index").toString())
+                .arg(request.subindex).arg(field.value("field").toString());
             request.read = 1;
             requests.push_back(request);
         }
@@ -1399,7 +1652,7 @@ private:
         coeSlaveCombo_->setEnabled(false);
 
         const auto mappingSlaves = slaves_;
-        sdoThread_ = new TaskThread([this, requests, slave, timeout, mappingSlaves]
+        sdoThread_ = new TaskThread([this, requests, labels, slave, timeout, mappingSlaves]
         {
             std::vector<CoeResult> results;
             results.reserve(requests.size());
@@ -1460,7 +1713,7 @@ private:
                     mappings.insert(mappings.end(), deviceMap.begin(), deviceMap.end());
                 }
             }
-            QTimer::singleShot(0, this, [this, slave, results, mappings]
+            QTimer::singleShot(0, this, [this, slave, labels, results, mappings]
             {
                 inputMappings_ = mappings;
                 updateOutputMapping();
@@ -1472,13 +1725,13 @@ private:
                         .arg(entry.subindex, 2, 16, QChar('0'))
                         .arg(entry.bitLength).arg(entry.bitOffset);
                 mappingReport_->setPlainText(report);
-                onCoeDone(slave, results);
+                onCoeDone(slave, labels, results);
             });
         });
         sdoThread_->start();
     }
 
-    void onCoeDone(const quint16 slave,
+    void onCoeDone(const quint16 slave, const QStringList &labels,
                    const std::vector<CoeResult> &results)
     {
         coeSlaveCombo_->setEnabled(true);
@@ -1490,8 +1743,10 @@ private:
             .arg(slave).arg(QTime::currentTime().toString("HH:mm:ss"));
         const int count = std::min<int>(
             static_cast<int>(results.size()),
-            static_cast<int>(kCoeObjects.size()));
+            static_cast<int>(labels.size()));
 
+        coeTable_->setRowCount(count);
+        if (count == 0) diagnostics += "No readable SDO entries in loaded schema. PDO mapping discovery completed independently.\n";
         for (int row = 0; row < count; ++row)
         {
             const CoeResult &result = results[row];
@@ -1514,15 +1769,14 @@ private:
                     value = "(empty)";
             }
 
-            if (coeTable_->item(row, 1) != nullptr)
-                coeTable_->item(row, 1)->setText(value);
-
-            appendCoeLog(slave, kCoeObjects[row].label, value);
-            if (row >= 9)
-                diagnostics += QString("%1: %2\n").arg(kCoeObjects[row].label, value);
+            coeTable_->setItem(row, 0, new QTableWidgetItem(labels[row]));
+            coeTable_->setItem(row, 1, new QTableWidgetItem(value));
+            appendCoeLog(slave, labels[row], value);
+            diagnostics += QString("%1: %2\n").arg(labels[row], value);
         }
 
-        driveReadback_->setPlainText(diagnostics);
+        driveReadbacks_[slave] = diagnostics;
+        refreshDriveReadback();
         sdoStatusLabel_->setText(
             QString("Read %1 CoE object(s) from slave %2.")
                 .arg(count)
@@ -1596,79 +1850,17 @@ private:
         {
             if (entry.output) continue;
             if (row >= pdoInputTable_->rowCount()) pdoInputTable_->insertRow(row);
-            QString name = "Vendor-specific";
-            switch (entry.index)
-            {
-                case 0: name = "Padding"; break;
-                case 0x603f: name = "Error code"; break;
-                case 0x6041: name = "Statusword"; break;
-                case 0x6061: name = "Mode display"; break;
-                case 0x6064: name = "Actual position"; break;
-                case 0x606c: name = "Actual velocity"; break;
-                case 0x6077: name = "Actual torque"; break;
-                case 0x60f4: name = "Following error"; break;
-                case 0x2029: name = "Actual thrust"; break;
-                case 0x6078: name = "Actual current"; break;
-            }
-            QString bytes = "Unavailable", meaning = "Unknown vendor definition";
+            const auto definition = schemaField(entry);
+            const QString name = definition.value("field").toString("Unspecified");
+            const QString meaning = definition.value("meaning").toString("Load a schema for descriptions");
+            QString bytes = "Unavailable";
             if (entry.bitOffset + entry.bitLength <= length * 8)
             {
                 QByteArray field((entry.bitLength + 7) / 8, '\0');
-                quint64 value = 0;
                 for (int bit = 0; bit < entry.bitLength; ++bit)
                     if (data[(entry.bitOffset + bit) / 8] & (1u << ((entry.bitOffset + bit) % 8)))
-                    {
                         field[bit / 8] = char(uint8_t(field[bit / 8]) | (1u << (bit % 8)));
-                        if (bit < 64) value |= quint64{1} << bit;
-                    }
                 bytes = toHex(field);
-                if (entry.index == 0x603f)
-                    meaning = value == 0 ? "No reported error" : QString("Error 0x%1").arg(value, 4, 16, QChar('0'));
-                else if (entry.index == 0x6041)
-                {
-                    switch (value & 0x6f)
-                    {
-                        case 0x21: meaning = "Ready to switch on"; break;
-                        case 0x23: meaning = "Switched on"; break;
-                        case 0x27: meaning = "Operation enabled"; break;
-                        case 0x07: meaning = "Quick stop active"; break;
-                        case 0x0f: meaning = "Fault reaction active"; break;
-                        default:
-                            if ((value & 0x4f) == 0x08) meaning = "Fault";
-                            else if ((value & 0x4f) == 0x40) meaning = "Switch on disabled";
-                            else if ((value & 0x4f) == 0) meaning = "Not ready to switch on";
-                            else meaning = "Unknown state";
-                    }
-                    meaning += QString("; raw 0x%1").arg(value, 4, 16, QChar('0'));
-                    if (value & 0x10) meaning += "; Voltage enabled";
-                    if (value & 0x80) meaning += "; Warning";
-                    if (value & 0x400) meaning += "; Target reached";
-                    if (value & 0x800) meaning += "; Internal limit active";
-                    if (value & 0x1000) meaning += "; Bit 12 set (PP: setpoint acknowledge)";
-                    if (value & 0x2000) meaning += "; Bit 13 set (PP: following error; verify firmware)";
-                }
-                else if (entry.index == 0x6061)
-                {
-                    switch (value)
-                    {
-                        case 0: meaning = "No mode indicated"; break;
-                        case 1: meaning = "Profile Position"; break;
-                        case 3: meaning = "Profile Velocity"; break;
-                        case 4: meaning = "Profile Torque"; break;
-                        case 8: meaning = "CSP"; break;
-                        case 9: meaning = "CSV"; break;
-                        case 10: meaning = "CST"; break;
-                        default: meaning = QString("Mode %1").arg(value);
-                    }
-                }
-                else if (name != "Vendor-specific" && entry.index != 0 && entry.bitLength > 0 && entry.bitLength <= 64)
-                {
-                    qint64 signedValue = static_cast<qint64>(value);
-                    if (entry.bitLength < 64 && (value & (quint64{1} << (entry.bitLength - 1))))
-                        signedValue = static_cast<qint64>(value | (~quint64{0} << entry.bitLength));
-                    meaning = QString("%1 (raw signed value)").arg(signedValue);
-                }
-                else if (entry.index == 0) meaning = "Padding";
             }
             const QStringList cells{name,
                 QString("0x%1:%2").arg(entry.index, 4, 16, QChar('0')).arg(entry.subindex, 2, 16, QChar('0')),
@@ -1683,20 +1875,17 @@ private:
             }
             ++row;
         }
+
         pdoInputTable_->setRowCount(row);
-        // Grow columns for new feedback without undoing user-expanded widths.
-        for (int column = 0; column < 4; ++column)
-        {
-            const int previousWidth = pdoInputTable_->columnWidth(column);
-            pdoInputTable_->resizeColumnToContents(column);
-            if (pdoInputTable_->columnWidth(column) < previousWidth)
-                pdoInputTable_->setColumnWidth(column, previousWidth);
-        }
+        applyPdoSelection();
+
     }
 
     void updateOutputMapping()
     {
         populateOutputTable(outputImage_);
+        if (lastFrameValid_) updateInputTable(lastFrame_.inputs, lastFrame_.input_length);
+        resizePdoColumns();
     }
 
     void populateOutputTable(const QByteArray &bytes)
@@ -1727,16 +1916,11 @@ private:
                     field[bit / 8] = char(uint8_t(field[bit / 8]) | (1u << (bit % 8)));
             }
             pdoOutputTable_->setItem(row, 2, new QTableWidgetItem(toHex(field)));
-            QString name;
-            switch (entry.index)
-            {
-                case 0x6040: name = "Controlword"; break;
-                case 0x6060: name = "Modes of operation"; break;
-                case 0x607a: name = "Target position"; break;
-                case 0x60ff: name = "Target velocity"; break;
-                case 0x6071: name = "Target torque"; break;
-                default: name = entry.index ? "Vendor-specific" : "Padding";
-            }
+            const auto definition = schemaField(entry);
+            const QString name = definition.value("field").toString("Unspecified");
+            auto *comment = new QTableWidgetItem(definition.value("meaning").toString());
+            comment->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+            pdoOutputTable_->setItem(row, 3, comment);
             auto *object = new QTableWidgetItem(name);
             auto *index = new QTableWidgetItem(QString("0x%1:%2")
                 .arg(entry.index, 4, 16, QChar('0'))
@@ -1752,9 +1936,8 @@ private:
             pdoOutputTable_->item(row, 2)->setToolTip(
                 QString("%1 bits; little-endian hexadecimal bytes").arg(entry.bitLength));
         }
-        pdoOutputTable_->resizeColumnToContents(0);
-        pdoOutputTable_->resizeColumnToContents(1);
-        pdoOutputTable_->resizeColumnToContents(2);
+        resizePdoColumns();
+        applyPdoSelection();
         refreshOutputMappingValues();
     }
 
@@ -1820,7 +2003,7 @@ private:
             return text + "Mapping unavailable; use Read CoE info to retry.";
         for (const auto &entry : inputMappings_)
         {
-            if (entry.output != output)
+            if (!pdoSlaveSelected(entry.slave) || entry.output != output)
                 continue;
             if (entry.bitOffset + entry.bitLength > length * 8)
                 continue;
@@ -1894,15 +2077,19 @@ private:
     QTableWidget *pdoInputTable_ = nullptr;
     QPlainTextEdit *pdoInputMapping_ = nullptr;
     QPlainTextEdit *driveReadback_ = nullptr;
+    QMap<int, QString> driveReadbacks_;
     QPlainTextEdit *pdoOutputMapping_ = nullptr;
     QTableWidget *pdoOutputTable_ = nullptr;
     std::vector<InputMapping> outputRows_;
     QLineEdit *pdoMask_ = nullptr;
+    QMap<int, QJsonObject> slaveSchemas_;
+    QListWidget *pdoNodes_ = nullptr;
     QComboBox *pdoSlaveCombo_ = nullptr;
     QPlainTextEdit *slaveInputView_ = nullptr;
     QPlainTextEdit *slaveOutputEdit_ = nullptr;
     QTimer *pollTimer_ = nullptr;
 
+    QPlainTextEdit *sdoSchemaView_ = nullptr;
     QComboBox *sdoSlaveCombo_ = nullptr;
     QLineEdit *sdoIndex_ = nullptr;
     QSpinBox *sdoSub_ = nullptr;

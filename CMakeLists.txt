@@ -203,19 +203,6 @@ if(GCM4DexRobot_SOURCES)
         endif()
     ")
 
-    # ESI descriptions live next to the active configuration (config/esi/).
-    # Installing the bundled files never removes operator-added ESI XMLs.
-    # A proto/*.xml source is also accepted for compatibility with older
-    # layouts.
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/config/esi/"
-        DESTINATION "${GRCM_IPC_CONFIG_DIR}/esi"
-        FILES_MATCHING PATTERN "*.xml" PATTERN "*.esi" PATTERN "README.md"
-    )
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/proto/"
-        DESTINATION "${GRCM_IPC_CONFIG_DIR}/esi"
-        FILES_MATCHING PATTERN "*.xml" PATTERN "*.esi"
-    )
-
     # Public C ABI header, protobuf schema and client library.
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/include/grcm_ipc.h"
         DESTINATION "${GRCM_INSTALL_INCLUDEDIR}"

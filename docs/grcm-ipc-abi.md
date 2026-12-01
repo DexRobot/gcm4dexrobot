@@ -72,7 +72,7 @@ The data segment starts with the public prefix (section 2). Validate:
 - `prefix.magic == 0x4D435247` (bytes `G`,`R`,`C`,`M`, little-endian),
 - `prefix.abi_version == 1`,
 - `prefix.prefix_size == 32`,
-- `prefix.data_layout_version == 5`.
+- `prefix.data_layout_version == 6`.
 
 A read-only attach (`SHM_RDONLY`) is valid for clients that only read PDO
 inputs and SDO responses; clients that write PDO outputs or SDO requests need a
@@ -92,7 +92,7 @@ All fields are little-endian. The struct is 32 bytes with natural alignment.
 | 8 | 8 | `segment_size` | requested segment size |
 | 16 | 4 | `descriptor_offset` | `32` |
 | 20 | 4 | `descriptor_length` | serialized descriptor length |
-| 24 | 4 | `data_layout_version` | `4` |
+| 24 | 4 | `data_layout_version` | `6` |
 | 28 | 4 | `reserved` | `0` |
 
 The C definition is in `grcm_ipc.h` (`grcm_shm_prefix`).
@@ -194,7 +194,9 @@ There are four rings:
 | SDO responses | server | any number of clients | 10 000 |
 
 Ring offsets and strides come from the descriptor. The slot field offsets below
-are part of data layout version 4.
+are retained in data layout version 6. Always use descriptor offsets and strides;
+the public C ABI transfer structs are not identical to all on-segment slots.
+The protobuf descriptor does not replace native synchronization requirements.
 
 ### 4.1 Input PDO frame (1560 bytes)
 
@@ -528,3 +530,14 @@ under `/proc/<pid>/fd/` or a POSIX shm object under `/dev/shm/`. It maps the
 source read-only, checks the requested range against the file size, and does
 not write to client memory. Any client that can already write the group
 segment can request a firmware write, so treat segment access as privileged.
+
+## Client examples and semantic schemas
+
+[Python/Java examples](../examples/grcm_cli/README.md) use generated protobuf
+bindings for the descriptor and the C client library for queue synchronization.
+Do not treat PDO/SDO payloads as serialized protobuf messages.
+
+The GUI's [JSON device schema](tools/client/device-schema-convention.md) is a
+separate semantic description for one slave. It labels PDO objects and describes
+SDO entries; it neither changes this ABI nor remaps the slave. Group offsets
+remain descriptor-driven, and active CoE mappings determine PDO field placement.

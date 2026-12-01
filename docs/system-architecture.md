@@ -303,7 +303,7 @@ path, required
 
 - `[sdo]` controls PDO\-thread mailbox pacing and timeouts\.
 
-- `[esi]` and `config/esi/*.xml` are retained for future ESI support; ESI is not loaded today\.
+- `[esi]` is reserved for future ESI support; bundled XML files were removed and ESI is not loaded today\.
 
 ### `/etc/dexrobot/devices.ini` — device inventory
 
@@ -339,7 +339,7 @@ slave1          = ...
 |`IniConfig`|minimal INI reader: sections, `key=value`, comments, uint/bool/string getters, file\-order section list|
 |`DeviceManifest`|parses `devices.ini` into `DeviceGroup`/`DeviceSlaveSpec`; validates names, counts, booleans, duplicate groups|
 |`EsiCatalog`|ESI XML parser \(`Vendor/Id`, `Device/Type ProductCode/RevisionNo`, exact/name mapping\); **retained, not called**|
-|`Logger`|rotating TX/RX binary/data log files, levels, mutex/CV|
+|`Logger`|rotating shared adapter log, direction tags, levels, mutex/CV|
 |`DateTimeUtils`|timestamp and log\-file naming helpers|
 
 `common/cpu_utils.hxx` provides `cpuRelax()` for the PDO busy\-wait\.
@@ -351,7 +351,7 @@ slave1          = ...
 
 |Component|Role|
 |---|---|
-|`IConnAdapter`|abstract adapter lifecycle \(`start`, `close`, `listen`, `isListening`\), state, bounded error deque, TX/RX data logger plumbing; factory `createInstance()`|
+|`IConnAdapter`|abstract adapter lifecycle \(`start`, `close`, `listen`, `isListening`\), state, bounded error deque, shared logger plumbing; factory `createInstance()`|
 |`ConnInterfaceContainer`|enumerates SOEM adapters, local `InterfaceProbe` \(exists/link/loopback/wireless/raw socket\), selects first usable interface|
 |`InterfaceProbe`|capability result; `usable()` / `pluggedIn()`|
 |`ECAdapter`|the only current concrete adapter \(`AdapterType::EtherCAT`\)|
@@ -447,3 +447,32 @@ transfer\.
 
 
 
+
+## Client tooling and diagnostics (updated 2026-12-01)
+
+`GCMCliConsoleGUI` displays schema-driven PDO input/output tables side by side,
+initially 30%/70%, with adjustable columns and horizontal scrolling. Slave nodes
+support filtering and Ctrl/Shift multiple selection; only the first is selected
+initially. Load Schema buttons validate JSON per slave against exact identity
+and discovered PDO mapping before applying labels and descriptions. See the
+[JSON convention](tools/client/device-schema-convention.md) and
+[development tutorial](development-tutorials.md#132-developing-and-using-client-schemas).
+
+Input Meaning and output Comment are schema-derived. SDO descriptions follow
+the selected slave/index/subindex. Read CoE info uses readable, non-deprecated
+SDO entries from the loaded schema; no fixed diagnostic list remains. Mapping
+discovery through 0x1C12/0x1C13 runs independently. Cached readbacks are scoped to
+slaves; selection changes display the relevant cache, not a new device read.
+Mapping windows open on demand; generated ESI preview is a floatable searchable
+dock. Generated XML is not a vendor semantic dictionary, and JSON loading does
+not enable server-side ESI import.
+
+Output sends are restricted by visible PDO selection and any explicit mask.
+Reset only zeros the editor. The removed PDF test page must not be used to infer
+or replace an active mapping. See [language examples](../examples/grcm_cli/README.md)
+for protobuf descriptor parsing with synchronized public C ABI access.
+
+One logger instance is owned by IConnAdapter and shared with ECAdapter and its
+registry. Direction-tagged messages go to `log/gcm4dr-tx-<timestamp>.log`.
+GrcmRegistry logs syscall/errno, key, segment ID, size and process identity for
+startup failures. Both compatibility log-level setters affect the shared level.

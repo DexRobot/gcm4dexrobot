@@ -1,0 +1,4288 @@
+{
+  "schema_version": 1,
+  "name": "DexHand021 Pro V1.1",
+  "byte_order": "little",
+  "identity": {
+    "vendor_id": "0x000012A9",
+    "product_id": "0x00000002",
+    "revision": "0x00000001"
+  },
+  "sources": [
+    "Protocol-User.md",
+    "DexHand021Pro_V1.1.xml"
+  ],
+  "pdo": {
+    "input": {
+      "size_bytes": 240,
+      "fields": [
+        {
+          "index": "0x6000",
+          "subindex": 1,
+          "offset_bytes": 0,
+          "bit_length": 16,
+          "field": "Device0",
+          "type": "uint16",
+          "meaning": "设备0状态",
+          "bit_fields": [
+            {
+              "bit": 0,
+              "meaning": "M0过流"
+            },
+            {
+              "bit": 1,
+              "meaning": "M0过温（当前无效）"
+            },
+            {
+              "bit": 2,
+              "meaning": "M0 Hall错误"
+            },
+            {
+              "bit": 3,
+              "meaning": "M0堵转"
+            },
+            {
+              "bit": 4,
+              "meaning": "M1过流"
+            },
+            {
+              "bit": 5,
+              "meaning": "M1过温（当前无效）"
+            },
+            {
+              "bit": 6,
+              "meaning": "M1 Hall错误"
+            },
+            {
+              "bit": 7,
+              "meaning": "M1堵转"
+            },
+            {
+              "bit": 8,
+              "meaning": "J0角度0错误"
+            },
+            {
+              "bit": 9,
+              "meaning": "J0角度1错误"
+            },
+            {
+              "bit": 10,
+              "meaning": "J1角度0错误"
+            },
+            {
+              "bit": 11,
+              "meaning": "J1角度1错误"
+            },
+            {
+              "bit": 12,
+              "meaning": "无效"
+            },
+            {
+              "bit": 13,
+              "meaning": "未定义"
+            },
+            {
+              "bit": 14,
+              "meaning": "在线"
+            },
+            {
+              "bit": 15,
+              "meaning": "APP区域"
+            }
+          ]
+        },
+        {
+          "index": "0x6000",
+          "subindex": 2,
+          "offset_bytes": 2,
+          "bit_length": 16,
+          "field": "Device1",
+          "type": "uint16",
+          "meaning": "设备1状态",
+          "bit_fields": [
+            {
+              "bit": 0,
+              "meaning": "M0过流"
+            },
+            {
+              "bit": 1,
+              "meaning": "M0过温（当前无效）"
+            },
+            {
+              "bit": 2,
+              "meaning": "M0 Hall错误"
+            },
+            {
+              "bit": 3,
+              "meaning": "M0堵转"
+            },
+            {
+              "bit": 4,
+              "meaning": "M1过流"
+            },
+            {
+              "bit": 5,
+              "meaning": "M1过温（当前无效）"
+            },
+            {
+              "bit": 6,
+              "meaning": "M1 Hall错误"
+            },
+            {
+              "bit": 7,
+              "meaning": "M1堵转"
+            },
+            {
+              "bit": 8,
+              "meaning": "J0角度0错误"
+            },
+            {
+              "bit": 9,
+              "meaning": "J0角度1错误"
+            },
+            {
+              "bit": 10,
+              "meaning": "J1角度0错误"
+            },
+            {
+              "bit": 11,
+              "meaning": "J1角度1错误"
+            },
+            {
+              "bit": 12,
+              "meaning": "无效"
+            },
+            {
+              "bit": 13,
+              "meaning": "未定义"
+            },
+            {
+              "bit": 14,
+              "meaning": "在线"
+            },
+            {
+              "bit": 15,
+              "meaning": "APP区域"
+            }
+          ]
+        },
+        {
+          "index": "0x6000",
+          "subindex": 3,
+          "offset_bytes": 4,
+          "bit_length": 16,
+          "field": "Device2",
+          "type": "uint16",
+          "meaning": "设备2状态",
+          "bit_fields": [
+            {
+              "bit": 0,
+              "meaning": "M0过流"
+            },
+            {
+              "bit": 1,
+              "meaning": "M0过温（当前无效）"
+            },
+            {
+              "bit": 2,
+              "meaning": "M0 Hall错误"
+            },
+            {
+              "bit": 3,
+              "meaning": "M0堵转"
+            },
+            {
+              "bit": 4,
+              "meaning": "M1过流"
+            },
+            {
+              "bit": 5,
+              "meaning": "M1过温（当前无效）"
+            },
+            {
+              "bit": 6,
+              "meaning": "M1 Hall错误"
+            },
+            {
+              "bit": 7,
+              "meaning": "M1堵转"
+            },
+            {
+              "bit": 8,
+              "meaning": "J0角度0错误"
+            },
+            {
+              "bit": 9,
+              "meaning": "J0角度1错误"
+            },
+            {
+              "bit": 10,
+              "meaning": "J1角度0错误"
+            },
+            {
+              "bit": 11,
+              "meaning": "J1角度1错误"
+            },
+            {
+              "bit": 12,
+              "meaning": "无效"
+            },
+            {
+              "bit": 13,
+              "meaning": "未定义"
+            },
+            {
+              "bit": 14,
+              "meaning": "在线"
+            },
+            {
+              "bit": 15,
+              "meaning": "APP区域"
+            }
+          ]
+        },
+        {
+          "index": "0x6000",
+          "subindex": 4,
+          "offset_bytes": 6,
+          "bit_length": 16,
+          "field": "Device3",
+          "type": "uint16",
+          "meaning": "设备3状态",
+          "bit_fields": [
+            {
+              "bit": 0,
+              "meaning": "M0过流"
+            },
+            {
+              "bit": 1,
+              "meaning": "M0过温（当前无效）"
+            },
+            {
+              "bit": 2,
+              "meaning": "M0 Hall错误"
+            },
+            {
+              "bit": 3,
+              "meaning": "M0堵转"
+            },
+            {
+              "bit": 4,
+              "meaning": "M1过流"
+            },
+            {
+              "bit": 5,
+              "meaning": "M1过温（当前无效）"
+            },
+            {
+              "bit": 6,
+              "meaning": "M1 Hall错误"
+            },
+            {
+              "bit": 7,
+              "meaning": "M1堵转"
+            },
+            {
+              "bit": 8,
+              "meaning": "J0角度0错误"
+            },
+            {
+              "bit": 9,
+              "meaning": "J0角度1错误"
+            },
+            {
+              "bit": 10,
+              "meaning": "J1角度0错误"
+            },
+            {
+              "bit": 11,
+              "meaning": "J1角度1错误"
+            },
+            {
+              "bit": 12,
+              "meaning": "无效"
+            },
+            {
+              "bit": 13,
+              "meaning": "未定义"
+            },
+            {
+              "bit": 14,
+              "meaning": "在线"
+            },
+            {
+              "bit": 15,
+              "meaning": "APP区域"
+            }
+          ]
+        },
+        {
+          "index": "0x6000",
+          "subindex": 5,
+          "offset_bytes": 8,
+          "bit_length": 16,
+          "field": "Device4",
+          "type": "uint16",
+          "meaning": "设备4状态",
+          "bit_fields": [
+            {
+              "bit": 0,
+              "meaning": "M0过流"
+            },
+            {
+              "bit": 1,
+              "meaning": "M0过温（当前无效）"
+            },
+            {
+              "bit": 2,
+              "meaning": "M0 Hall错误"
+            },
+            {
+              "bit": 3,
+              "meaning": "M0堵转"
+            },
+            {
+              "bit": 4,
+              "meaning": "M1过流"
+            },
+            {
+              "bit": 5,
+              "meaning": "M1过温（当前无效）"
+            },
+            {
+              "bit": 6,
+              "meaning": "M1 Hall错误"
+            },
+            {
+              "bit": 7,
+              "meaning": "M1堵转"
+            },
+            {
+              "bit": 8,
+              "meaning": "J0角度0错误"
+            },
+            {
+              "bit": 9,
+              "meaning": "J0角度1错误"
+            },
+            {
+              "bit": 10,
+              "meaning": "J1角度0错误"
+            },
+            {
+              "bit": 11,
+              "meaning": "J1角度1错误"
+            },
+            {
+              "bit": 12,
+              "meaning": "无效"
+            },
+            {
+              "bit": 13,
+              "meaning": "未定义"
+            },
+            {
+              "bit": 14,
+              "meaning": "在线"
+            },
+            {
+              "bit": 15,
+              "meaning": "APP区域"
+            }
+          ]
+        },
+        {
+          "index": "0x6000",
+          "subindex": 6,
+          "offset_bytes": 10,
+          "bit_length": 16,
+          "field": "Device5",
+          "type": "uint16",
+          "meaning": "设备5状态",
+          "bit_fields": [
+            {
+              "bit": 0,
+              "meaning": "M0过流"
+            },
+            {
+              "bit": 1,
+              "meaning": "M0过温（当前无效）"
+            },
+            {
+              "bit": 2,
+              "meaning": "M0 Hall错误"
+            },
+            {
+              "bit": 3,
+              "meaning": "M0堵转"
+            },
+            {
+              "bit": 4,
+              "meaning": "M1过流"
+            },
+            {
+              "bit": 5,
+              "meaning": "M1过温（当前无效）"
+            },
+            {
+              "bit": 6,
+              "meaning": "M1 Hall错误"
+            },
+            {
+              "bit": 7,
+              "meaning": "M1堵转"
+            },
+            {
+              "bit": 8,
+              "meaning": "J0角度0错误"
+            },
+            {
+              "bit": 9,
+              "meaning": "J0角度1错误"
+            },
+            {
+              "bit": 10,
+              "meaning": "J1角度0错误"
+            },
+            {
+              "bit": 11,
+              "meaning": "J1角度1错误"
+            },
+            {
+              "bit": 12,
+              "meaning": "无效"
+            },
+            {
+              "bit": 13,
+              "meaning": "未定义"
+            },
+            {
+              "bit": 14,
+              "meaning": "在线"
+            },
+            {
+              "bit": 15,
+              "meaning": "APP区域"
+            }
+          ]
+        },
+        {
+          "index": "0x6100",
+          "subindex": 1,
+          "offset_bytes": 12,
+          "bit_length": 16,
+          "field": "Joint0Ang0",
+          "type": "int16",
+          "meaning": "关节0角度0",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 2,
+          "offset_bytes": 14,
+          "bit_length": 16,
+          "field": "Joint1Ang0",
+          "type": "int16",
+          "meaning": "关节1角度0",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 3,
+          "offset_bytes": 16,
+          "bit_length": 16,
+          "field": "Joint2Ang0",
+          "type": "int16",
+          "meaning": "关节2角度0",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 4,
+          "offset_bytes": 18,
+          "bit_length": 16,
+          "field": "Joint3Ang0",
+          "type": "int16",
+          "meaning": "关节3角度0",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 5,
+          "offset_bytes": 20,
+          "bit_length": 16,
+          "field": "Joint4Ang0",
+          "type": "int16",
+          "meaning": "关节4角度0",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 6,
+          "offset_bytes": 22,
+          "bit_length": 16,
+          "field": "Joint5Ang0",
+          "type": "int16",
+          "meaning": "关节5角度0",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 7,
+          "offset_bytes": 24,
+          "bit_length": 16,
+          "field": "Joint6Ang0",
+          "type": "int16",
+          "meaning": "关节6角度0",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 8,
+          "offset_bytes": 26,
+          "bit_length": 16,
+          "field": "Joint7Ang0",
+          "type": "int16",
+          "meaning": "关节7角度0",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 9,
+          "offset_bytes": 28,
+          "bit_length": 16,
+          "field": "Joint8Ang0",
+          "type": "int16",
+          "meaning": "关节8角度0",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 10,
+          "offset_bytes": 30,
+          "bit_length": 16,
+          "field": "Joint9Ang0",
+          "type": "int16",
+          "meaning": "关节9角度0",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 11,
+          "offset_bytes": 32,
+          "bit_length": 16,
+          "field": "Joint10Ang0",
+          "type": "int16",
+          "meaning": "关节10角度0",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 12,
+          "offset_bytes": 34,
+          "bit_length": 16,
+          "field": "Joint11Ang0",
+          "type": "int16",
+          "meaning": "关节11角度0",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 13,
+          "offset_bytes": 36,
+          "bit_length": 16,
+          "field": "Joint8Ang1",
+          "type": "int16",
+          "meaning": "关节8角度1",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 14,
+          "offset_bytes": 38,
+          "bit_length": 16,
+          "field": "Joint9Ang1",
+          "type": "int16",
+          "meaning": "关节9角度1",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 15,
+          "offset_bytes": 40,
+          "bit_length": 16,
+          "field": "Joint10Ang1",
+          "type": "int16",
+          "meaning": "关节10角度1",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 16,
+          "offset_bytes": 42,
+          "bit_length": 16,
+          "field": "Joint11Ang1",
+          "type": "int16",
+          "meaning": "关节11角度1",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x6100",
+          "subindex": 17,
+          "offset_bytes": 44,
+          "bit_length": 16,
+          "field": "Motor0Hall",
+          "type": "int16",
+          "meaning": "电机0hall计数"
+        },
+        {
+          "index": "0x6100",
+          "subindex": 18,
+          "offset_bytes": 46,
+          "bit_length": 16,
+          "field": "Motor1Hall",
+          "type": "int16",
+          "meaning": "电机1hall计数"
+        },
+        {
+          "index": "0x6100",
+          "subindex": 19,
+          "offset_bytes": 48,
+          "bit_length": 16,
+          "field": "Motor2Hall",
+          "type": "int16",
+          "meaning": "电机2hall计数"
+        },
+        {
+          "index": "0x6100",
+          "subindex": 20,
+          "offset_bytes": 50,
+          "bit_length": 16,
+          "field": "Motor3Hall",
+          "type": "int16",
+          "meaning": "电机3hall计数"
+        },
+        {
+          "index": "0x6100",
+          "subindex": 21,
+          "offset_bytes": 52,
+          "bit_length": 16,
+          "field": "Motor4Hall",
+          "type": "int16",
+          "meaning": "电机14hall计数"
+        },
+        {
+          "index": "0x6100",
+          "subindex": 22,
+          "offset_bytes": 54,
+          "bit_length": 16,
+          "field": "Motor5Hall",
+          "type": "int16",
+          "meaning": "电机5hall计数"
+        },
+        {
+          "index": "0x6100",
+          "subindex": 23,
+          "offset_bytes": 56,
+          "bit_length": 16,
+          "field": "Motor6Hall",
+          "type": "int16",
+          "meaning": "电机16hall计数"
+        },
+        {
+          "index": "0x6100",
+          "subindex": 24,
+          "offset_bytes": 58,
+          "bit_length": 16,
+          "field": "Motor7Hall",
+          "type": "int16",
+          "meaning": "电机7hall计数"
+        },
+        {
+          "index": "0x6100",
+          "subindex": 25,
+          "offset_bytes": 60,
+          "bit_length": 16,
+          "field": "Motor8Hall",
+          "type": "int16",
+          "meaning": "电机8hall计数"
+        },
+        {
+          "index": "0x6100",
+          "subindex": 26,
+          "offset_bytes": 62,
+          "bit_length": 16,
+          "field": "Motor9Hall",
+          "type": "int16",
+          "meaning": "电机9hall计数"
+        },
+        {
+          "index": "0x6100",
+          "subindex": 27,
+          "offset_bytes": 64,
+          "bit_length": 16,
+          "field": "Motor10Hall",
+          "type": "int16",
+          "meaning": "电机10hall计数"
+        },
+        {
+          "index": "0x6100",
+          "subindex": 28,
+          "offset_bytes": 66,
+          "bit_length": 16,
+          "field": "Motor11Hall",
+          "type": "int16",
+          "meaning": "电机11hall计数"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 1,
+          "offset_bytes": 68,
+          "bit_length": 16,
+          "field": "Motor0Iq",
+          "type": "int16",
+          "meaning": "电机0Iq",
+          "unit": "mA"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 2,
+          "offset_bytes": 70,
+          "bit_length": 16,
+          "field": "Motor1Iq",
+          "type": "int16",
+          "meaning": "电机1Iq",
+          "unit": "mA"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 3,
+          "offset_bytes": 72,
+          "bit_length": 16,
+          "field": "Motor2Iq",
+          "type": "int16",
+          "meaning": "电机2Iq",
+          "unit": "mA"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 4,
+          "offset_bytes": 74,
+          "bit_length": 16,
+          "field": "Motor3Iq",
+          "type": "int16",
+          "meaning": "电机3Iq",
+          "unit": "mA"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 5,
+          "offset_bytes": 76,
+          "bit_length": 16,
+          "field": "Motor4Iq",
+          "type": "int16",
+          "meaning": "电机4Iq",
+          "unit": "mA"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 6,
+          "offset_bytes": 78,
+          "bit_length": 16,
+          "field": "Motor5Iq",
+          "type": "int16",
+          "meaning": "电机5Iq",
+          "unit": "mA"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 7,
+          "offset_bytes": 80,
+          "bit_length": 16,
+          "field": "Motor6Iq",
+          "type": "int16",
+          "meaning": "电机6Iq",
+          "unit": "mA"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 8,
+          "offset_bytes": 82,
+          "bit_length": 16,
+          "field": "Motor7Iq",
+          "type": "int16",
+          "meaning": "电机7Iq",
+          "unit": "mA"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 9,
+          "offset_bytes": 84,
+          "bit_length": 16,
+          "field": "Motor8Iq",
+          "type": "int16",
+          "meaning": "电机8Iq",
+          "unit": "mA"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 10,
+          "offset_bytes": 86,
+          "bit_length": 16,
+          "field": "Motor9Iq",
+          "type": "int16",
+          "meaning": "电机9Iq",
+          "unit": "mA"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 11,
+          "offset_bytes": 88,
+          "bit_length": 16,
+          "field": "Motor10Iq",
+          "type": "int16",
+          "meaning": "电机10Iq",
+          "unit": "mA"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 12,
+          "offset_bytes": 90,
+          "bit_length": 16,
+          "field": "Motor11Iq",
+          "type": "int16",
+          "meaning": "电机11Iq",
+          "unit": "mA"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 13,
+          "offset_bytes": 92,
+          "bit_length": 16,
+          "field": "Motor0rpm",
+          "type": "int16",
+          "meaning": "电机0速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 14,
+          "offset_bytes": 94,
+          "bit_length": 16,
+          "field": "Motor1rpm",
+          "type": "int16",
+          "meaning": "电机1速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 15,
+          "offset_bytes": 96,
+          "bit_length": 16,
+          "field": "Motor2rpm",
+          "type": "int16",
+          "meaning": "电机2速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 16,
+          "offset_bytes": 98,
+          "bit_length": 16,
+          "field": "Motor3rpm",
+          "type": "int16",
+          "meaning": "电机3速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 17,
+          "offset_bytes": 100,
+          "bit_length": 16,
+          "field": "Motor4rpm",
+          "type": "int16",
+          "meaning": "电机4速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 18,
+          "offset_bytes": 102,
+          "bit_length": 16,
+          "field": "Motor5rpm",
+          "type": "int16",
+          "meaning": "电机5速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 19,
+          "offset_bytes": 104,
+          "bit_length": 16,
+          "field": "Motor6rpm",
+          "type": "int16",
+          "meaning": "电机6速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 20,
+          "offset_bytes": 106,
+          "bit_length": 16,
+          "field": "Motor7rpm",
+          "type": "int16",
+          "meaning": "电机7速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 21,
+          "offset_bytes": 108,
+          "bit_length": 16,
+          "field": "Motor8rpm",
+          "type": "int16",
+          "meaning": "电机8速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 22,
+          "offset_bytes": 110,
+          "bit_length": 16,
+          "field": "Motor9rpm",
+          "type": "int16",
+          "meaning": "电机9速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 23,
+          "offset_bytes": 112,
+          "bit_length": 16,
+          "field": "Motor10rpm",
+          "type": "int16",
+          "meaning": "电机10速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x6200",
+          "subindex": 24,
+          "offset_bytes": 114,
+          "bit_length": 16,
+          "field": "Motor11rpm",
+          "type": "int16",
+          "meaning": "电机11速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 1,
+          "offset_bytes": 116,
+          "bit_length": 16,
+          "field": "Device",
+          "type": "uint16",
+          "meaning": "触觉通道ID，决定后续数据含义"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 2,
+          "offset_bytes": 118,
+          "bit_length": 16,
+          "field": "Data0",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 3,
+          "offset_bytes": 120,
+          "bit_length": 16,
+          "field": "Data1",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 4,
+          "offset_bytes": 122,
+          "bit_length": 16,
+          "field": "Data2",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 5,
+          "offset_bytes": 124,
+          "bit_length": 16,
+          "field": "Data3",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 6,
+          "offset_bytes": 126,
+          "bit_length": 16,
+          "field": "Data4",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 7,
+          "offset_bytes": 128,
+          "bit_length": 16,
+          "field": "Data5",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 8,
+          "offset_bytes": 130,
+          "bit_length": 16,
+          "field": "Data6",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 9,
+          "offset_bytes": 132,
+          "bit_length": 16,
+          "field": "Data7",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 10,
+          "offset_bytes": 134,
+          "bit_length": 16,
+          "field": "Data8",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 11,
+          "offset_bytes": 136,
+          "bit_length": 16,
+          "field": "Data9",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 12,
+          "offset_bytes": 138,
+          "bit_length": 16,
+          "field": "Data10",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 13,
+          "offset_bytes": 140,
+          "bit_length": 16,
+          "field": "Data11",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 14,
+          "offset_bytes": 142,
+          "bit_length": 16,
+          "field": "Data12",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 15,
+          "offset_bytes": 144,
+          "bit_length": 16,
+          "field": "Data13",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 16,
+          "offset_bytes": 146,
+          "bit_length": 16,
+          "field": "Data14",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 17,
+          "offset_bytes": 148,
+          "bit_length": 16,
+          "field": "Data15",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 18,
+          "offset_bytes": 150,
+          "bit_length": 16,
+          "field": "Data16",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 19,
+          "offset_bytes": 152,
+          "bit_length": 16,
+          "field": "Data17",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 20,
+          "offset_bytes": 154,
+          "bit_length": 16,
+          "field": "Data18",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 21,
+          "offset_bytes": 156,
+          "bit_length": 16,
+          "field": "Data19",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 22,
+          "offset_bytes": 158,
+          "bit_length": 16,
+          "field": "Data20",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 23,
+          "offset_bytes": 160,
+          "bit_length": 16,
+          "field": "Data21",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 24,
+          "offset_bytes": 162,
+          "bit_length": 16,
+          "field": "Data22",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 25,
+          "offset_bytes": 164,
+          "bit_length": 16,
+          "field": "Data23",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 26,
+          "offset_bytes": 166,
+          "bit_length": 16,
+          "field": "Data24",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 27,
+          "offset_bytes": 168,
+          "bit_length": 16,
+          "field": "Data25",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 28,
+          "offset_bytes": 170,
+          "bit_length": 16,
+          "field": "Data26",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 29,
+          "offset_bytes": 172,
+          "bit_length": 16,
+          "field": "Data27",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 30,
+          "offset_bytes": 174,
+          "bit_length": 16,
+          "field": "Data28",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6300",
+          "subindex": 31,
+          "offset_bytes": 176,
+          "bit_length": 16,
+          "field": "Data29",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 1,
+          "offset_bytes": 178,
+          "bit_length": 16,
+          "field": "Device",
+          "type": "uint16",
+          "meaning": "触觉通道ID，决定后续数据含义"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 2,
+          "offset_bytes": 180,
+          "bit_length": 16,
+          "field": "Data0",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 3,
+          "offset_bytes": 182,
+          "bit_length": 16,
+          "field": "Data1",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 4,
+          "offset_bytes": 184,
+          "bit_length": 16,
+          "field": "Data2",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 5,
+          "offset_bytes": 186,
+          "bit_length": 16,
+          "field": "Data3",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 6,
+          "offset_bytes": 188,
+          "bit_length": 16,
+          "field": "Data4",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 7,
+          "offset_bytes": 190,
+          "bit_length": 16,
+          "field": "Data5",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 8,
+          "offset_bytes": 192,
+          "bit_length": 16,
+          "field": "Data6",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 9,
+          "offset_bytes": 194,
+          "bit_length": 16,
+          "field": "Data7",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 10,
+          "offset_bytes": 196,
+          "bit_length": 16,
+          "field": "Data8",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 11,
+          "offset_bytes": 198,
+          "bit_length": 16,
+          "field": "Data9",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 12,
+          "offset_bytes": 200,
+          "bit_length": 16,
+          "field": "Data10",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 13,
+          "offset_bytes": 202,
+          "bit_length": 16,
+          "field": "Data11",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 14,
+          "offset_bytes": 204,
+          "bit_length": 16,
+          "field": "Data12",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 15,
+          "offset_bytes": 206,
+          "bit_length": 16,
+          "field": "Data13",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 16,
+          "offset_bytes": 208,
+          "bit_length": 16,
+          "field": "Data14",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 17,
+          "offset_bytes": 210,
+          "bit_length": 16,
+          "field": "Data15",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 18,
+          "offset_bytes": 212,
+          "bit_length": 16,
+          "field": "Data16",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 19,
+          "offset_bytes": 214,
+          "bit_length": 16,
+          "field": "Data17",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 20,
+          "offset_bytes": 216,
+          "bit_length": 16,
+          "field": "Data18",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 21,
+          "offset_bytes": 218,
+          "bit_length": 16,
+          "field": "Data19",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 22,
+          "offset_bytes": 220,
+          "bit_length": 16,
+          "field": "Data20",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 23,
+          "offset_bytes": 222,
+          "bit_length": 16,
+          "field": "Data21",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 24,
+          "offset_bytes": 224,
+          "bit_length": 16,
+          "field": "Data22",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 25,
+          "offset_bytes": 226,
+          "bit_length": 16,
+          "field": "Data23",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 26,
+          "offset_bytes": 228,
+          "bit_length": 16,
+          "field": "Data24",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 27,
+          "offset_bytes": 230,
+          "bit_length": 16,
+          "field": "Data25",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 28,
+          "offset_bytes": 232,
+          "bit_length": 16,
+          "field": "Data26",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 29,
+          "offset_bytes": 234,
+          "bit_length": 16,
+          "field": "Data27",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 30,
+          "offset_bytes": 236,
+          "bit_length": 16,
+          "field": "Data28",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        },
+        {
+          "index": "0x6400",
+          "subindex": 31,
+          "offset_bytes": 238,
+          "bit_length": 16,
+          "field": "Data29",
+          "type": "uint16",
+          "meaning": "ID相关触觉数据；ID 1–10:30点，11–14:24点；0x10–0x13合力数据，1000=1N"
+        }
+      ]
+    },
+    "output": {
+      "size_bytes": 112,
+      "fields": [
+        {
+          "index": "0x7000",
+          "subindex": 1,
+          "offset_bytes": 0,
+          "bit_length": 16,
+          "field": "Joint0Ang",
+          "type": "int16",
+          "meaning": "关节0目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 2,
+          "offset_bytes": 2,
+          "bit_length": 16,
+          "field": "Joint1Ang",
+          "type": "int16",
+          "meaning": "关节1目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 3,
+          "offset_bytes": 4,
+          "bit_length": 16,
+          "field": "Joint2Ang",
+          "type": "int16",
+          "meaning": "关节2目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 4,
+          "offset_bytes": 6,
+          "bit_length": 16,
+          "field": "Joint3Ang",
+          "type": "int16",
+          "meaning": "关节3目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 5,
+          "offset_bytes": 8,
+          "bit_length": 16,
+          "field": "Joint4Ang",
+          "type": "int16",
+          "meaning": "关节4目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 6,
+          "offset_bytes": 10,
+          "bit_length": 16,
+          "field": "Joint5Ang",
+          "type": "int16",
+          "meaning": "关节5目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 7,
+          "offset_bytes": 12,
+          "bit_length": 16,
+          "field": "Joint6Ang",
+          "type": "int16",
+          "meaning": "关节6目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 8,
+          "offset_bytes": 14,
+          "bit_length": 16,
+          "field": "Joint7Ang",
+          "type": "int16",
+          "meaning": "关节7目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 9,
+          "offset_bytes": 16,
+          "bit_length": 16,
+          "field": "Joint8Ang",
+          "type": "int16",
+          "meaning": "关节8目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 10,
+          "offset_bytes": 18,
+          "bit_length": 16,
+          "field": "Joint9Ang",
+          "type": "int16",
+          "meaning": "关节9目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 11,
+          "offset_bytes": 20,
+          "bit_length": 16,
+          "field": "Joint10Ang",
+          "type": "int16",
+          "meaning": "关节10目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 12,
+          "offset_bytes": 22,
+          "bit_length": 16,
+          "field": "Joint11Ang",
+          "type": "int16",
+          "meaning": "关节11目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 13,
+          "offset_bytes": 24,
+          "bit_length": 16,
+          "field": "Motor0Spd",
+          "type": "int16",
+          "meaning": "电机0目标速度 1000 - 25000 rpm",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 14,
+          "offset_bytes": 26,
+          "bit_length": 16,
+          "field": "Motor1Spd",
+          "type": "int16",
+          "meaning": "电机1目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 15,
+          "offset_bytes": 28,
+          "bit_length": 16,
+          "field": "Motor2Spd",
+          "type": "int16",
+          "meaning": "电机2目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 16,
+          "offset_bytes": 30,
+          "bit_length": 16,
+          "field": "Motor3Spd",
+          "type": "int16",
+          "meaning": "电机3目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 17,
+          "offset_bytes": 32,
+          "bit_length": 16,
+          "field": "Motor4Spd",
+          "type": "int16",
+          "meaning": "电机4目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 18,
+          "offset_bytes": 34,
+          "bit_length": 16,
+          "field": "Motor5Spd",
+          "type": "int16",
+          "meaning": "电机5目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 19,
+          "offset_bytes": 36,
+          "bit_length": 16,
+          "field": "Motor6Spd",
+          "type": "int16",
+          "meaning": "电机6目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 20,
+          "offset_bytes": 38,
+          "bit_length": 16,
+          "field": "Motor7Spd",
+          "type": "int16",
+          "meaning": "电机7目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 21,
+          "offset_bytes": 40,
+          "bit_length": 16,
+          "field": "Motor8Spd",
+          "type": "int16",
+          "meaning": "电机8目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 22,
+          "offset_bytes": 42,
+          "bit_length": 16,
+          "field": "Motor9Spd",
+          "type": "int16",
+          "meaning": "电机9目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 23,
+          "offset_bytes": 44,
+          "bit_length": 16,
+          "field": "Motor10Spd",
+          "type": "int16",
+          "meaning": "电机10目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 24,
+          "offset_bytes": 46,
+          "bit_length": 16,
+          "field": "Motor11Spd",
+          "type": "int16",
+          "meaning": "电机11目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 25,
+          "offset_bytes": 48,
+          "bit_length": 8,
+          "field": "Motor0Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 26,
+          "offset_bytes": 49,
+          "bit_length": 8,
+          "field": "Motor1Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 27,
+          "offset_bytes": 50,
+          "bit_length": 8,
+          "field": "Motor2Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 28,
+          "offset_bytes": 51,
+          "bit_length": 8,
+          "field": "Motor3Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 29,
+          "offset_bytes": 52,
+          "bit_length": 8,
+          "field": "Motor4Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 30,
+          "offset_bytes": 53,
+          "bit_length": 8,
+          "field": "Motor5Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 31,
+          "offset_bytes": 54,
+          "bit_length": 8,
+          "field": "Motor6Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 32,
+          "offset_bytes": 55,
+          "bit_length": 8,
+          "field": "Motor7Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 33,
+          "offset_bytes": 56,
+          "bit_length": 8,
+          "field": "Motor8Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 34,
+          "offset_bytes": 57,
+          "bit_length": 8,
+          "field": "Motor9Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 35,
+          "offset_bytes": 58,
+          "bit_length": 8,
+          "field": "Motor10Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 36,
+          "offset_bytes": 59,
+          "bit_length": 8,
+          "field": "Motor11Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 1,
+          "offset_bytes": 60,
+          "bit_length": 8,
+          "field": "Mode",
+          "type": "uint8",
+          "meaning": "设置命令",
+          "enum": {
+            "4": "角度模式（速度无效）",
+            "6": "三环模式",
+            "7": "MIT模式（需兼容固件；Kd当前不可用）"
+          }
+        },
+        {
+          "index": "0x7010",
+          "subindex": 2,
+          "offset_bytes": 61,
+          "bit_length": 8,
+          "field": "Enable0",
+          "type": "uint8",
+          "meaning": "电机0–7使能，依次对应bit7–0"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 3,
+          "offset_bytes": 62,
+          "bit_length": 8,
+          "field": "Enable1",
+          "type": "uint8",
+          "meaning": "电机8–11使能，依次对应bit7–4"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 4,
+          "offset_bytes": 63,
+          "bit_length": 8,
+          "field": "Setting",
+          "type": "uint8",
+          "meaning": "bit2:附带清错；其他位无效"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 5,
+          "offset_bytes": 64,
+          "bit_length": 16,
+          "field": "Motor0Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 6,
+          "offset_bytes": 66,
+          "bit_length": 16,
+          "field": "Motor1Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 7,
+          "offset_bytes": 68,
+          "bit_length": 16,
+          "field": "Motor2Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 8,
+          "offset_bytes": 70,
+          "bit_length": 16,
+          "field": "Motor3Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 9,
+          "offset_bytes": 72,
+          "bit_length": 16,
+          "field": "Motor4Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 10,
+          "offset_bytes": 74,
+          "bit_length": 16,
+          "field": "Motor5Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 11,
+          "offset_bytes": 76,
+          "bit_length": 16,
+          "field": "Motor6Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 12,
+          "offset_bytes": 78,
+          "bit_length": 16,
+          "field": "Motor7Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 13,
+          "offset_bytes": 80,
+          "bit_length": 16,
+          "field": "Motor8Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 14,
+          "offset_bytes": 82,
+          "bit_length": 16,
+          "field": "Motor9Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 15,
+          "offset_bytes": 84,
+          "bit_length": 16,
+          "field": "Motor10Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 16,
+          "offset_bytes": 86,
+          "bit_length": 16,
+          "field": "Motor11Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 17,
+          "offset_bytes": 88,
+          "bit_length": 16,
+          "field": "Motor0Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 18,
+          "offset_bytes": 90,
+          "bit_length": 16,
+          "field": "Motor1Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 19,
+          "offset_bytes": 92,
+          "bit_length": 16,
+          "field": "Motor2Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 20,
+          "offset_bytes": 94,
+          "bit_length": 16,
+          "field": "Motor3Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 21,
+          "offset_bytes": 96,
+          "bit_length": 16,
+          "field": "Motor4Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 22,
+          "offset_bytes": 98,
+          "bit_length": 16,
+          "field": "Motor5Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 23,
+          "offset_bytes": 100,
+          "bit_length": 16,
+          "field": "Motor6Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 24,
+          "offset_bytes": 102,
+          "bit_length": 16,
+          "field": "Motor7Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 25,
+          "offset_bytes": 104,
+          "bit_length": 16,
+          "field": "Motor8Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 26,
+          "offset_bytes": 106,
+          "bit_length": 16,
+          "field": "Motor9Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 27,
+          "offset_bytes": 108,
+          "bit_length": 16,
+          "field": "Motor10Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 28,
+          "offset_bytes": 110,
+          "bit_length": 16,
+          "field": "Motor11Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        }
+      ]
+    }
+  },
+  "sdo": [
+    {
+      "index": "0x8010",
+      "subindex": 0,
+      "field": "SubIndex 000",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "ro",
+      "meaning": "Device0: Number of subentries",
+      "source": "config/esi/doc/images/DexHand021Pro_V1.1.xml"
+    },
+    {
+      "index": "0x8010",
+      "subindex": 1,
+      "field": "Protocol_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device0: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8010",
+      "subindex": 2,
+      "field": "Sys_Id",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device0: 驱动位置ID，高字节产品枚举（DexHand021Pro=2），低字节ID",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 8,
+          "bit_length": 8,
+          "meaning": "Dex_Device，DexHand021Pro=2"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 8,
+          "meaning": "驱动位置ID，参考整体映射 SYS_ID.ID"
+        }
+      ]
+    },
+    {
+      "index": "0x8010",
+      "subindex": 3,
+      "field": "App_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device0: APP版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8010",
+      "subindex": 4,
+      "field": "Boot_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device0: Bootloader版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8010",
+      "subindex": 5,
+      "field": "Hardware_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device0: 硬件版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8010",
+      "subindex": 6,
+      "field": "Test_Time",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device0: 测试日期；测试日期编码：year=2000+((raw>>10)&63)，month=(raw>>6)&15，day=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 10,
+          "bit_length": 6,
+          "meaning": "year，2000+原值"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 4,
+          "meaning": "month"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "day"
+        }
+      ]
+    },
+    {
+      "index": "0x8010",
+      "subindex": 7,
+      "field": "App_Len",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device0: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8010",
+      "subindex": 8,
+      "field": "App_Crc",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device0: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8010",
+      "subindex": 9,
+      "field": "Device_SN",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device0: 序列号",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8010",
+      "subindex": 10,
+      "field": "Proc_Temp",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device0: 保护温度，原值/100 °C",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "unit": "°C",
+      "scale": 0.01
+    },
+    {
+      "index": "0x8010",
+      "subindex": 11,
+      "field": "Iap_Flag",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device0: 升级标志",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8010",
+      "subindex": 12,
+      "field": "Angle0_Zero0",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device0: 关节x角度0零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8010",
+      "subindex": 13,
+      "field": "Angle0_Zero1",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device0: 关节x角度1零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8010",
+      "subindex": 14,
+      "field": "Angle1_Zero0",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device0: 关节x+1角度0零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8010",
+      "subindex": 15,
+      "field": "Angle1_Zero1",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device0: 关节x+1角度1零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8010",
+      "subindex": 16,
+      "field": "Rated_Current",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device0: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8010",
+      "subindex": 17,
+      "field": "Rated_Rpm",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device0: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8010",
+      "subindex": 18,
+      "field": "Rated_Temp",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device0: 额定保护温度，写入更新保护温度；文档定义rw，写入会自动更新保护温度。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "unit": "°C",
+      "scale": 0.01
+    },
+    {
+      "index": "0x8020",
+      "subindex": 0,
+      "field": "SubIndex 000",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "ro",
+      "meaning": "Device1: Number of subentries",
+      "source": "config/esi/doc/images/DexHand021Pro_V1.1.xml"
+    },
+    {
+      "index": "0x8020",
+      "subindex": 1,
+      "field": "Protocol_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device1: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8020",
+      "subindex": 2,
+      "field": "Sys_Id",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device1: 驱动位置ID，高字节产品枚举（DexHand021Pro=2），低字节ID",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 8,
+          "bit_length": 8,
+          "meaning": "Dex_Device，DexHand021Pro=2"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 8,
+          "meaning": "驱动位置ID，参考整体映射 SYS_ID.ID"
+        }
+      ]
+    },
+    {
+      "index": "0x8020",
+      "subindex": 3,
+      "field": "App_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device1: APP版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8020",
+      "subindex": 4,
+      "field": "Boot_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device1: Bootloader版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8020",
+      "subindex": 5,
+      "field": "Hardware_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device1: 硬件版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8020",
+      "subindex": 6,
+      "field": "Test_Time",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device1: 测试日期；测试日期编码：year=2000+((raw>>10)&63)，month=(raw>>6)&15，day=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 10,
+          "bit_length": 6,
+          "meaning": "year，2000+原值"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 4,
+          "meaning": "month"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "day"
+        }
+      ]
+    },
+    {
+      "index": "0x8020",
+      "subindex": 7,
+      "field": "App_Len",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device1: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8020",
+      "subindex": 8,
+      "field": "App_Crc",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device1: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8020",
+      "subindex": 9,
+      "field": "Device_SN",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device1: 序列号",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8020",
+      "subindex": 10,
+      "field": "Proc_Temp",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device1: 保护温度，原值/100 °C",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "unit": "°C",
+      "scale": 0.01
+    },
+    {
+      "index": "0x8020",
+      "subindex": 11,
+      "field": "Iap_Flag",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device1: 升级标志",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8020",
+      "subindex": 12,
+      "field": "Angle0_Zero0",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device1: 关节x角度0零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8020",
+      "subindex": 13,
+      "field": "Angle0_Zero1",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device1: 关节x角度1零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8020",
+      "subindex": 14,
+      "field": "Angle1_Zero0",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device1: 关节x+1角度0零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8020",
+      "subindex": 15,
+      "field": "Angle1_Zero1",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device1: 关节x+1角度1零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8020",
+      "subindex": 16,
+      "field": "Rated_Current",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device1: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8020",
+      "subindex": 17,
+      "field": "Rated_Rpm",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device1: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8020",
+      "subindex": 18,
+      "field": "Rated_Temp",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device1: 额定保护温度，写入更新保护温度；文档定义rw，写入会自动更新保护温度。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "unit": "°C",
+      "scale": 0.01
+    },
+    {
+      "index": "0x8030",
+      "subindex": 0,
+      "field": "SubIndex 000",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "ro",
+      "meaning": "Device2: Number of subentries",
+      "source": "config/esi/doc/images/DexHand021Pro_V1.1.xml"
+    },
+    {
+      "index": "0x8030",
+      "subindex": 1,
+      "field": "Protocol_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device2: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8030",
+      "subindex": 2,
+      "field": "Sys_Id",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device2: 驱动位置ID，高字节产品枚举（DexHand021Pro=2），低字节ID",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 8,
+          "bit_length": 8,
+          "meaning": "Dex_Device，DexHand021Pro=2"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 8,
+          "meaning": "驱动位置ID，参考整体映射 SYS_ID.ID"
+        }
+      ]
+    },
+    {
+      "index": "0x8030",
+      "subindex": 3,
+      "field": "App_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device2: APP版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8030",
+      "subindex": 4,
+      "field": "Boot_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device2: Bootloader版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8030",
+      "subindex": 5,
+      "field": "Hardware_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device2: 硬件版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8030",
+      "subindex": 6,
+      "field": "Test_Time",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device2: 测试日期；测试日期编码：year=2000+((raw>>10)&63)，month=(raw>>6)&15，day=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 10,
+          "bit_length": 6,
+          "meaning": "year，2000+原值"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 4,
+          "meaning": "month"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "day"
+        }
+      ]
+    },
+    {
+      "index": "0x8030",
+      "subindex": 7,
+      "field": "App_Len",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device2: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8030",
+      "subindex": 8,
+      "field": "App_Crc",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device2: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8030",
+      "subindex": 9,
+      "field": "Device_SN",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device2: 序列号",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8030",
+      "subindex": 10,
+      "field": "Proc_Temp",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device2: 保护温度，原值/100 °C",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "unit": "°C",
+      "scale": 0.01
+    },
+    {
+      "index": "0x8030",
+      "subindex": 11,
+      "field": "Iap_Flag",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device2: 升级标志",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8030",
+      "subindex": 12,
+      "field": "Angle0_Zero0",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device2: 关节x角度0零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8030",
+      "subindex": 13,
+      "field": "Angle0_Zero1",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device2: 关节x角度1零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8030",
+      "subindex": 14,
+      "field": "Angle1_Zero0",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device2: 关节x+1角度0零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8030",
+      "subindex": 15,
+      "field": "Angle1_Zero1",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device2: 关节x+1角度1零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8030",
+      "subindex": 16,
+      "field": "Rated_Current",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device2: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8030",
+      "subindex": 17,
+      "field": "Rated_Rpm",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device2: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8030",
+      "subindex": 18,
+      "field": "Rated_Temp",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device2: 额定保护温度，写入更新保护温度；文档定义rw，写入会自动更新保护温度。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "unit": "°C",
+      "scale": 0.01
+    },
+    {
+      "index": "0x8040",
+      "subindex": 0,
+      "field": "SubIndex 000",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "ro",
+      "meaning": "Device3: Number of subentries",
+      "source": "config/esi/doc/images/DexHand021Pro_V1.1.xml"
+    },
+    {
+      "index": "0x8040",
+      "subindex": 1,
+      "field": "Protocol_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device3: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8040",
+      "subindex": 2,
+      "field": "Sys_Id",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device3: 驱动位置ID，高字节产品枚举（DexHand021Pro=2），低字节ID",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 8,
+          "bit_length": 8,
+          "meaning": "Dex_Device，DexHand021Pro=2"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 8,
+          "meaning": "驱动位置ID，参考整体映射 SYS_ID.ID"
+        }
+      ]
+    },
+    {
+      "index": "0x8040",
+      "subindex": 3,
+      "field": "App_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device3: APP版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8040",
+      "subindex": 4,
+      "field": "Boot_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device3: Bootloader版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8040",
+      "subindex": 5,
+      "field": "Hardware_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device3: 硬件版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8040",
+      "subindex": 6,
+      "field": "Test_Time",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device3: 测试日期；测试日期编码：year=2000+((raw>>10)&63)，month=(raw>>6)&15，day=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 10,
+          "bit_length": 6,
+          "meaning": "year，2000+原值"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 4,
+          "meaning": "month"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "day"
+        }
+      ]
+    },
+    {
+      "index": "0x8040",
+      "subindex": 7,
+      "field": "App_Len",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device3: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8040",
+      "subindex": 8,
+      "field": "App_Crc",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device3: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8040",
+      "subindex": 9,
+      "field": "Device_SN",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device3: 序列号",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8040",
+      "subindex": 10,
+      "field": "Proc_Temp",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device3: 保护温度，原值/100 °C",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "unit": "°C",
+      "scale": 0.01
+    },
+    {
+      "index": "0x8040",
+      "subindex": 11,
+      "field": "Iap_Flag",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device3: 升级标志",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8040",
+      "subindex": 12,
+      "field": "Angle0_Zero0",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device3: 关节x角度0零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8040",
+      "subindex": 13,
+      "field": "Angle0_Zero1",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device3: 关节x角度1零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8040",
+      "subindex": 14,
+      "field": "Angle1_Zero0",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device3: 关节x+1角度0零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8040",
+      "subindex": 15,
+      "field": "Angle1_Zero1",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device3: 关节x+1角度1零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8040",
+      "subindex": 16,
+      "field": "Rated_Current",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device3: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8040",
+      "subindex": 17,
+      "field": "Rated_Rpm",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device3: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8040",
+      "subindex": 18,
+      "field": "Rated_Temp",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device3: 额定保护温度，写入更新保护温度；文档定义rw，写入会自动更新保护温度。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "unit": "°C",
+      "scale": 0.01
+    },
+    {
+      "index": "0x8050",
+      "subindex": 0,
+      "field": "SubIndex 000",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "ro",
+      "meaning": "Device4: Number of subentries",
+      "source": "config/esi/doc/images/DexHand021Pro_V1.1.xml"
+    },
+    {
+      "index": "0x8050",
+      "subindex": 1,
+      "field": "Protocol_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device4: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8050",
+      "subindex": 2,
+      "field": "Sys_Id",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device4: 驱动位置ID，高字节产品枚举（DexHand021Pro=2），低字节ID",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 8,
+          "bit_length": 8,
+          "meaning": "Dex_Device，DexHand021Pro=2"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 8,
+          "meaning": "驱动位置ID，参考整体映射 SYS_ID.ID"
+        }
+      ]
+    },
+    {
+      "index": "0x8050",
+      "subindex": 3,
+      "field": "App_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device4: APP版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8050",
+      "subindex": 4,
+      "field": "Boot_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device4: Bootloader版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8050",
+      "subindex": 5,
+      "field": "Hardware_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device4: 硬件版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8050",
+      "subindex": 6,
+      "field": "Test_Time",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device4: 测试日期；测试日期编码：year=2000+((raw>>10)&63)，month=(raw>>6)&15，day=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 10,
+          "bit_length": 6,
+          "meaning": "year，2000+原值"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 4,
+          "meaning": "month"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "day"
+        }
+      ]
+    },
+    {
+      "index": "0x8050",
+      "subindex": 7,
+      "field": "App_Len",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device4: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8050",
+      "subindex": 8,
+      "field": "App_Crc",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device4: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8050",
+      "subindex": 9,
+      "field": "Device_SN",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device4: 序列号",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8050",
+      "subindex": 10,
+      "field": "Proc_Temp",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device4: 保护温度，原值/100 °C",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "unit": "°C",
+      "scale": 0.01
+    },
+    {
+      "index": "0x8050",
+      "subindex": 11,
+      "field": "Iap_Flag",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device4: 升级标志",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8050",
+      "subindex": 12,
+      "field": "Angle0_Zero0",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device4: 关节x角度0零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8050",
+      "subindex": 13,
+      "field": "Angle0_Zero1",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device4: 关节x角度1零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8050",
+      "subindex": 14,
+      "field": "Angle1_Zero0",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device4: 关节x+1角度0零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8050",
+      "subindex": 15,
+      "field": "Angle1_Zero1",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device4: 关节x+1角度1零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8050",
+      "subindex": 16,
+      "field": "Rated_Current",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device4: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8050",
+      "subindex": 17,
+      "field": "Rated_Rpm",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device4: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8050",
+      "subindex": 18,
+      "field": "Rated_Temp",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device4: 额定保护温度，写入更新保护温度；文档定义rw，写入会自动更新保护温度。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "unit": "°C",
+      "scale": 0.01
+    },
+    {
+      "index": "0x8060",
+      "subindex": 0,
+      "field": "SubIndex 000",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "ro",
+      "meaning": "Device5: Number of subentries",
+      "source": "config/esi/doc/images/DexHand021Pro_V1.1.xml"
+    },
+    {
+      "index": "0x8060",
+      "subindex": 1,
+      "field": "Protocol_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device5: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8060",
+      "subindex": 2,
+      "field": "Sys_Id",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device5: 驱动位置ID，高字节产品枚举（DexHand021Pro=2），低字节ID",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 8,
+          "bit_length": 8,
+          "meaning": "Dex_Device，DexHand021Pro=2"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 8,
+          "meaning": "驱动位置ID，参考整体映射 SYS_ID.ID"
+        }
+      ]
+    },
+    {
+      "index": "0x8060",
+      "subindex": 3,
+      "field": "App_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device5: APP版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8060",
+      "subindex": 4,
+      "field": "Boot_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device5: Bootloader版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8060",
+      "subindex": 5,
+      "field": "Hardware_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device5: 硬件版本；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8060",
+      "subindex": 6,
+      "field": "Test_Time",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device5: 测试日期；测试日期编码：year=2000+((raw>>10)&63)，month=(raw>>6)&15，day=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 10,
+          "bit_length": 6,
+          "meaning": "year，2000+原值"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 4,
+          "meaning": "month"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "day"
+        }
+      ]
+    },
+    {
+      "index": "0x8060",
+      "subindex": 7,
+      "field": "App_Len",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device5: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8060",
+      "subindex": 8,
+      "field": "App_Crc",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device5: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8060",
+      "subindex": 9,
+      "field": "Device_SN",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "Device5: 序列号",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8060",
+      "subindex": 10,
+      "field": "Proc_Temp",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device5: 保护温度，原值/100 °C",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "unit": "°C",
+      "scale": 0.01
+    },
+    {
+      "index": "0x8060",
+      "subindex": 11,
+      "field": "Iap_Flag",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device5: 升级标志",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8060",
+      "subindex": 12,
+      "field": "Angle0_Zero0",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device5: 关节x角度0零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8060",
+      "subindex": 13,
+      "field": "Angle0_Zero1",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device5: 关节x角度1零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8060",
+      "subindex": 14,
+      "field": "Angle1_Zero0",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device5: 关节x+1角度0零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8060",
+      "subindex": 15,
+      "field": "Angle1_Zero1",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Device5: 关节x+1角度1零点",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8060",
+      "subindex": 16,
+      "field": "Rated_Current",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device5: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8060",
+      "subindex": 17,
+      "field": "Rated_Rpm",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device5: 预留/NA；用户协议删除线标记为无效，不应作为可用控制参数。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "deprecated": true
+    },
+    {
+      "index": "0x8060",
+      "subindex": 18,
+      "field": "Rated_Temp",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "Device5: 额定保护温度，写入更新保护温度；文档定义rw，写入会自动更新保护温度。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "unit": "°C",
+      "scale": 0.01
+    },
+    {
+      "index": "0x8100",
+      "subindex": 0,
+      "field": "SubIndex 000",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "ro",
+      "meaning": "Number of subentries",
+      "source": "config/esi/doc/images/DexHand021Pro_V1.1.xml"
+    },
+    {
+      "index": "0x8100",
+      "subindex": 1,
+      "field": "Status",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "通讯芯片状态；bit1:0=ADC,1=力（文档相关切换命令已废弃）",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "bit": 1,
+          "meaning": "触觉数据类型：0=ADC，1=力；关联0x61命令已被删除线废弃"
+        }
+      ]
+    },
+    {
+      "index": "0x8100",
+      "subindex": 2,
+      "field": "Sys_Id",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "通讯芯片位置ID",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8100",
+      "subindex": 3,
+      "field": "App_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "APP版本，major/minor/patch位域；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8100",
+      "subindex": 4,
+      "field": "Boot_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "Bootloader版本，major/minor/patch位域；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8100",
+      "subindex": 5,
+      "field": "Hardware_Version",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "硬件版本，major/minor/patch位域；版本编码：major=(raw>>11)&31，minor=(raw>>6)&31，patch=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 11,
+          "bit_length": 5,
+          "meaning": "major"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 5,
+          "meaning": "minor"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "patch"
+        }
+      ]
+    },
+    {
+      "index": "0x8100",
+      "subindex": 6,
+      "field": "Test_Time",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "测试日期，year/month/day位域；测试日期编码：year=2000+((raw>>10)&63)，month=(raw>>6)&15，day=raw&63。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "bit_fields": [
+        {
+          "lsb": 10,
+          "bit_length": 6,
+          "meaning": "year，2000+原值"
+        },
+        {
+          "lsb": 6,
+          "bit_length": 4,
+          "meaning": "month"
+        },
+        {
+          "lsb": 0,
+          "bit_length": 6,
+          "meaning": "day"
+        }
+      ]
+    },
+    {
+      "index": "0x8100",
+      "subindex": 7,
+      "field": "App_Len",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "APP长度",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8100",
+      "subindex": 8,
+      "field": "App_Crc",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "APP CRC",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8100",
+      "subindex": 9,
+      "field": "Device_SN",
+      "type": "uint32",
+      "bit_length": 32,
+      "access": "ro",
+      "meaning": "序列号",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8100",
+      "subindex": 10,
+      "field": "Temp",
+      "type": "int16",
+      "bit_length": 16,
+      "access": "ro",
+      "meaning": "温度，原值/100 °C",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "unit": "°C",
+      "scale": 0.01
+    },
+    {
+      "index": "0x8110",
+      "subindex": 0,
+      "field": "SubIndex 000",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "ro",
+      "meaning": "Number of subentries",
+      "source": "config/esi/doc/images/DexHand021Pro_V1.1.xml"
+    },
+    {
+      "index": "0x8110",
+      "subindex": 1,
+      "field": "cmd",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "设置命令码。发出命令后轮询cmd，变为0xFF表示完成，此时res为命令结果。命令存在目标ID描述冲突，执行前核对固件。0x61触觉类型切换已废弃。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE",
+      "enum": {
+        "117": "0x75 重启设备",
+        "164": "0xA4 清除可恢复错误",
+        "4": "0x04 设备使能/失能",
+        "83": "0x53 设置保护温度/读取温度",
+        "96": "0x60 补光亮度",
+        "97": "0x61 触觉类型切换（已废弃）",
+        "255": "命令已完成；读取res"
+      }
+    },
+    {
+      "index": "0x8110",
+      "subindex": 2,
+      "field": "device",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "目标设备：控制设备0–5，通讯芯片6；手腕板仅有两个Device。不同命令示例的device与说明存在矛盾，不可自动套用。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8110",
+      "subindex": 3,
+      "field": "len",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "data0–data7中有效数据的字节数；具体格式取决于cmd。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8110",
+      "subindex": 4,
+      "field": "res",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "命令结果；仅当cmd读回0xFF表示完成后解释。文档未提供结果码枚举。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8110",
+      "subindex": 5,
+      "field": "data0",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "命令数据字节0；按cmd解释。0x04:data0=控制设备0–5,data1=0失能/1使能；0x53设置温度:data0/1为温度×100，最低5000（50°C），自动保存，降温5°C后恢复；0x60:data0=亮度0–255（仅四指板）；文档未明确所有多字节命令数据的字节序。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8110",
+      "subindex": 6,
+      "field": "data1",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "命令数据字节1；按cmd解释。0x04:data0=控制设备0–5,data1=0失能/1使能；0x53设置温度:data0/1为温度×100，最低5000（50°C），自动保存，降温5°C后恢复；0x60:data0=亮度0–255（仅四指板）；文档未明确所有多字节命令数据的字节序。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8110",
+      "subindex": 7,
+      "field": "data2",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "命令数据字节2；按cmd解释。0x04:data0=控制设备0–5,data1=0失能/1使能；0x53设置温度:data0/1为温度×100，最低5000（50°C），自动保存，降温5°C后恢复；0x60:data0=亮度0–255（仅四指板）；文档未明确所有多字节命令数据的字节序。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8110",
+      "subindex": 8,
+      "field": "data3",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "命令数据字节3；按cmd解释。0x04:data0=控制设备0–5,data1=0失能/1使能；0x53设置温度:data0/1为温度×100，最低5000（50°C），自动保存，降温5°C后恢复；0x60:data0=亮度0–255（仅四指板）；文档未明确所有多字节命令数据的字节序。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8110",
+      "subindex": 9,
+      "field": "data4",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "命令数据字节4；按cmd解释。0x04:data0=控制设备0–5,data1=0失能/1使能；0x53设置温度:data0/1为温度×100，最低5000（50°C），自动保存，降温5°C后恢复；0x60:data0=亮度0–255（仅四指板）；文档未明确所有多字节命令数据的字节序。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8110",
+      "subindex": 10,
+      "field": "data5",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "命令数据字节5；按cmd解释。0x04:data0=控制设备0–5,data1=0失能/1使能；0x53设置温度:data0/1为温度×100，最低5000（50°C），自动保存，降温5°C后恢复；0x60:data0=亮度0–255（仅四指板）；文档未明确所有多字节命令数据的字节序。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8110",
+      "subindex": 11,
+      "field": "data6",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "命令数据字节6；按cmd解释。0x04:data0=控制设备0–5,data1=0失能/1使能；0x53设置温度:data0/1为温度×100，最低5000（50°C），自动保存，降温5°C后恢复；0x60:data0=亮度0–255（仅四指板）；文档未明确所有多字节命令数据的字节序。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8110",
+      "subindex": 12,
+      "field": "data7",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "命令数据字节7；按cmd解释。0x04:data0=控制设备0–5,data1=0失能/1使能；0x53设置温度:data0/1为温度×100，最低5000（50°C），自动保存，降温5°C后恢复；0x60:data0=亮度0–255（仅四指板）；文档未明确所有多字节命令数据的字节序。",
+      "source": "config/esi/doc/Protocol-User.md, 第五章 SDO COE"
+    },
+    {
+      "index": "0x8120",
+      "subindex": 0,
+      "field": "SubIndex 000",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "ro",
+      "meaning": "Number of subentries (ESI metadata; not described in user protocol).",
+      "source": "config/esi/doc/images/DexHand021Pro_V1.1.xml"
+    },
+    {
+      "index": "0x8120",
+      "subindex": 1,
+      "field": "enable",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "ESI定义的Boot设置字段；用户协议未解释具体语义: enable",
+      "source": "config/esi/doc/images/DexHand021Pro_V1.1.xml"
+    },
+    {
+      "index": "0x8120",
+      "subindex": 2,
+      "field": "device",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "ESI定义的Boot设置字段；用户协议未解释具体语义: device",
+      "source": "config/esi/doc/images/DexHand021Pro_V1.1.xml"
+    },
+    {
+      "index": "0x8120",
+      "subindex": 3,
+      "field": "status",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "ESI定义的Boot设置字段；用户协议未解释具体语义: status",
+      "source": "config/esi/doc/images/DexHand021Pro_V1.1.xml"
+    },
+    {
+      "index": "0x8120",
+      "subindex": 4,
+      "field": "reset",
+      "type": "uint8",
+      "bit_length": 8,
+      "access": "rw",
+      "meaning": "ESI定义的Boot设置字段；用户协议未解释具体语义: reset",
+      "source": "config/esi/doc/images/DexHand021Pro_V1.1.xml"
+    },
+    {
+      "index": "0x8120",
+      "subindex": 5,
+      "field": "process",
+      "type": "uint16",
+      "bit_length": 16,
+      "access": "rw",
+      "meaning": "ESI定义的Boot设置字段；用户协议未解释具体语义: process",
+      "source": "config/esi/doc/images/DexHand021Pro_V1.1.xml"
+    }
+  ],
+  "notes": [
+    "PDO偏移相对单个从站对应方向切片；SDO独立寻址，无PDO字节偏移。",
+    "身份来自ESI，加载时必须与实际从站及映射核对。",
+    "版本bit15–11 major,10–6 minor,5–0 patch；日期bit15–10 year(2000+),9–6 month,5–0 day。",
+    "0x8110命令完成:cmd=0xFF，res为结果；0x75重启，0xA4清错，0x04使能，0x53温度，0x60补光；0x61已废弃。",
+    "SDO描述按用户协议第五章补充；ESI与文档不一致时保留ESI结构/访问并明确说明；0x8110命令仅文档描述，不自动执行。"
+  ],
+  "sdo_commands": [
+    {
+      "command": "0x75",
+      "name": "重启",
+      "meaning": "重启目标设备；文档给出通讯芯片重启以及通过EC芯片重启控制芯片两种示例，device/len含义存在冲突，需核对固件。"
+    },
+    {
+      "command": "0xA4",
+      "name": "清错",
+      "meaning": "清除可恢复错误；0x7010 Setting bit2还提供PDO附带清错。"
+    },
+    {
+      "command": "0x04",
+      "name": "设备使能",
+      "meaning": "device=6,len=2,data0=目标控制设备0–5,data1=0失能/1使能；文档举例失能100ms后使能可重启设备。"
+    },
+    {
+      "command": "0x53",
+      "name": "保护温度",
+      "meaning": "设置：控制设备0–5,len=2，保护温度×100，最低5000，自动保存；读取：device=6,len=0，完成后data0/data1为温度。字节序与部分device示例需厂商确认。"
+    },
+    {
+      "command": "0x60",
+      "name": "补光",
+      "meaning": "len=1,data0亮度0–255；仅Slave4四指板支持；文档device示例0x01与说明6冲突。"
+    },
+    {
+      "command": "0x61",
+      "name": "触觉数据类型",
+      "deprecated": true,
+      "meaning": "整段删除线，勿作为当前有效命令。"
+    }
+  ]
+}

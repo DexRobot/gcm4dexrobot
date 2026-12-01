@@ -1,0 +1,5 @@
+python/gcm_ipc_pb2.py
+python/__pycache__/
+java/src/main/java/dexrobot/
+java/target/
+java/.idea/

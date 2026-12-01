@@ -72,12 +72,41 @@ produces two tools. Disable them with `-DGCM4DR_BUILD_GUI_TOOLS=OFF`.
   file preamble and rewrites the device sections.
   Saving `/etc/dexrobot/*` normally requires root; `Save As` can write a copy.
 
-- **`GCMCliConsoleGUI`** (`gcm-cli-console-gui`) — IPC client console. Select
-  an active product group and connect; it shows the descriptor, latest PDO
-  input image, per-slave input/output slices, the runtime IO map, CoE/SDO
-  information, and can export ESI XML generated from the IO map. It can send
-  the full output image or one selected slave's slice, and perform SDO
-  reads/writes. Hex fields accept spaces, newlines, commas, and `0x` prefixes.
+- **`GCMCliConsoleGUI`** (`gcm-cli-console-gui`) — IPC client console with
+  group discovery, PDO input/output tables, SDO transfers, CoE information,
+  runtime IO maps, descriptor inspection, and generated ESI XML preview/export.
+  PDO tables are side by side (initially 30% input / 70% output), with horizontal
+  scrolling and resizable columns. Filter the slave list and use Ctrl/Shift for
+  multiple selection; only the first slave is selected by default.
+
+Click **Load Schema** at the start of a slave entry to load its JSON description.
+The GUI validates identity, field types/offsets, sizes and active PDO mapping
+before applying it. Input **Object/Meaning**, output **Object/Comment**, and SDO
+schema descriptions come from JSON, not device-specific hardcoded labels.
+Columns fit their contents when schemas load or mappings update.
+
+Example schemas:
+
+- [DexHand021 Pro V1.1](examples/tools/client/DexHand021Pro_V1.1.schema.json)
+- [SEEPIN Servo Driver](examples/tools/client/Seepin-Servo-Driver.schema.json)
+- [Schema convention and loading rules](docs/tools/client/device-schema-convention.md)
+
+**Send full image** applies output values to selected, visible slaves. A zero
+mask means that selection; a nonzero mask further restricts it. **Use latest
+output** copies the master's output image into the editor. **Reset** zeros the
+editor and does not send a stop or fault-reset command. Selected-slave slice
+controls remain separate. Hex values accept spaces, newlines, commas and `0x`
+prefixes. PDO enqueue success does not prove device acceptance or motion.
+
+Buttons open separate live TxPDO/RxPDO mapping windows. **Read CoE info** reads
+non-deprecated, readable SDO entries from the selected slave's loaded schema;
+there is no fixed test-object list. Active PDO mapping discovery uses
+`0x1C12`/`0x1C13` independently of schema loading. Cached device readbacks follow
+slave selection; reading new values requires **Read CoE info**. The SDO page
+shows the schema description for the selected slave/index/subindex alongside
+manual read/write controls. The generated ESI preview is a detachable dock with
+text/index search; it is not a vendor ESI or proof of actual object semantics.
+The experimental PDF-layout test tab has been removed.
 
 Build outputs are under `build/bin/<config>/` next to the server executable.
 
@@ -166,9 +195,6 @@ dependencies such as SOEM.
 /etc/dexrobot/gcm4dr.ini.example
 /etc/dexrobot/devices.ini
 /etc/dexrobot/devices.ini.example
-/etc/dexrobot/esi/README.md
-/etc/dexrobot/esi/DexHand021Pro.xml
-/etc/dexrobot/esi/DexHand021Pro_V1.1.xml
 ```
 
 The client library lives in `/usr/lib/dexrobot`, which is not in the default
@@ -227,3 +253,25 @@ edit the installed unit to add `AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN`
 and a dedicated `User=`.
 
 Logs: `journalctl -u gcm4dexrobot.service -f`.
+
+## Client application examples
+
+[Python and Java samples](examples/grcm_cli/README.md) parse the public
+`SegmentDescriptor` protobuf and use `libgrcm_ipc_client` for synchronized
+System V IPC access. They demonstrate PDO reads, SDO transfers and explicitly
+requested writes. Protobuf describes the runtime segment; queue payloads are
+native ABI structures, not protobuf messages. See the sample README for schema
+generation, dependencies and commands. Java requires 64-bit Linux.
+
+## Logging and registry diagnostics
+
+An adapter inheritance chain shares one `Logger` instance; its registry reuses
+that logger. TX/RX messages carry direction tags in the shared TX log, named
+`./log/gcm4dr-tx-<timestamp>.log`. The retained RX logger filename prefix is
+`gcm4dr-rx-`. Both legacy log-level setters configure the shared level.
+
+Registry failures log `[GrcmRegistry]` details including syscall, key, segment
+ID, requested size, PID/effective UID and errno, plus live-owner conflicts and
+stale-registry reclamation. Ensure the process working directory's `log/` is
+writable. When diagnosing missing processes or segments, inspect the host IPC
+namespace: a sandbox/container can hide an otherwise running GCM instance.

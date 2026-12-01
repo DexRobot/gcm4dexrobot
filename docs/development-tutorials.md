@@ -1,6 +1,6 @@
 # GCM4DexRobot Server Architecture
 
-**Date:** 2026-11-23
+**Date:** 2026-12-01
 **Scope:** End-to-end architecture of the GCM EtherCAT master: process/thread
 model, module responsibilities, EtherCAT master, per-device-group shared
 memory, registry/discovery, configuration, tools, tests, and deployment.
@@ -65,7 +65,7 @@ shared group registry.
 |---|---|---|
 | `CMakeLists.txt` | build | targets, options, install/deploy rules, CTest registration |
 | `server/GCMServerMain.cxx` | executable entry | CLI, capabilities, interface probe, adapter lifecycle, signal loop |
-| `connectivity/IConnAdapter.{hxx,cxx}` | library | adapter abstraction, state, error list, TX/RX data loggers, factory |
+| `connectivity/IConnAdapter.{hxx,cxx}` | library | adapter abstraction, state, error list, shared adapter logger, factory |
 | `connectivity/ConnInterfaceContainer.{hxx,cxx}` | library | interface enumeration + local capability probe, adapter creation |
 | `gecm/ECAdapter.{hxx,cxx}` | library | EtherCAT master, supervisor, groups, PDO/SDO, validation, IPC orchestration |
 | `gecm/ectypes.hxx` | types | `EcSlaveInfo` (actual + declared identity) |
@@ -81,14 +81,13 @@ shared group registry.
 | `utils/IniConfig.{hxx,cxx}` | utility | INI reader (`[section]`, `key=value`, uint/bool/string, section order) |
 | `utils/DeviceManifest.{hxx,cxx}` | config parser | `devices.ini`: device groups, `enable`, `strict_complete`, slave specs |
 | `utils/EsiCatalog.{hxx,cxx}` | parser (reserved) | ESI XML `Device/Type` parser; retained for a future revision, not loaded now |
-| `utils/logger.{hxx,cxx}` | utility | rotating TX/RX data logger used by `IConnAdapter` |
+| `utils/logger.{hxx,cxx}` | utility | rotating logger shared by `IConnAdapter`, derived adapters and registry |
 | `utils/DateTimeUtils.{hxx,cxx}` | utility | timestamps/file-name helpers |
 | `tools/grcm_shm_client.cxx` | tool | reference client: `--list`, `--group`, `--slave`, descriptor/PDO/SDO exercise |
 | `tools/grcm_shm_info.cxx` | tool | scans/validates GRCM segments by public prefix |
 | `tests/*.cxx` | tests | config/INI, device manifest, ESI parser, registry, IPC runtime |
 | `config/gcm4dr.ini` | config | mandatory server config: `[global]`, `[ipc]`, `[sdo]`, reserved `[esi]` |
 | `config/devices.ini` | config | device inventory and per-product `strict_complete` |
-| `config/esi/*.xml` | data | ESI files retained for future use; currently not loaded |
 | `packaging/gcm4dexrobot.service.in` | deployment | systemd unit template |
 | `packaging/grcm_ipc_client.pc.in` | deployment | pkg-config template for the client library |
 | `scripts/deploy.sh` | deployment | build/install/uninstall helper |
@@ -403,7 +402,7 @@ path, required
   the manifest is required, must parse, and must contain an enabled group.
 - `[ipc]` depths/limits are validated against compile-time caps.
 - `[sdo]` controls PDO-thread mailbox pacing and timeouts.
-- `[esi]` and `config/esi/*.xml` are retained for future ESI support; ESI is
+- `[esi]` is reserved for future ESI support; bundled XML files were removed. ESI is
   not loaded today.
 
 ### 9.2 `/etc/dexrobot/devices.ini` — device inventory
@@ -437,7 +436,7 @@ slave1          = ...
 | `IniConfig` | minimal INI reader: sections, `key=value`, comments, uint/bool/string getters, file-order section list |
 | `DeviceManifest` | parses `devices.ini` into `DeviceGroup`/`DeviceSlaveSpec`; validates names, counts, booleans, duplicate groups |
 | `EsiCatalog` | ESI XML parser (`Vendor/Id`, `Device/Type ProductCode/RevisionNo`, exact/name mapping); **retained, not called** |
-| `Logger` | rotating TX/RX binary/data log files, levels, mutex/CV |
+| `Logger` | rotating log files, shared adapter instance, direction tags, levels, mutex/CV |
 | `DateTimeUtils` | timestamp and log-file naming helpers |
 
 `common/cpu_utils.hxx` provides `cpuRelax()` for the PDO busy-wait.
@@ -450,7 +449,7 @@ slave1          = ...
 
 | Component | Role |
 |---|---|
-| `IConnAdapter` | abstract adapter lifecycle (`start`, `close`, `listen`, `isListening`), state, bounded error deque, TX/RX data logger plumbing; factory `createInstance()` |
+| `IConnAdapter` | abstract adapter lifecycle (`start`, `close`, `listen`, `isListening`), state, bounded error deque, shared logger plumbing; factory `createInstance()` |
 | `ConnInterfaceContainer` | enumerates SOEM adapters, local `InterfaceProbe` (exists/link/loopback/wireless/raw socket), selects first usable interface |
 | `InterfaceProbe` | capability result; `usable()` / `pluggedIn()` |
 | `ECAdapter` | the only current concrete adapter (`AdapterType::EtherCAT`) |
@@ -482,13 +481,79 @@ Responsibilities:
 | `GRCMShmClient` | reference client using the public ABI: `--list`, `--group <name>`, `--slave <n>`, `--config <IpcConfig>`, descriptor/PDO/SDO exercise |
 | `GRCMShmInfo` | scans `/proc/sysvipc/shm` (or a key) and validates GRCM data segments by prefix; verbose size/owner/attach/mode |
 | `GCM4DRConfigGui` | Qt form editor for `gcm4dr.ini` and `devices.ini` (comments preserved for gcm4dr.ini; device sections rendered from tables) |
-| `GCMCliConsoleGUI` | Qt IPC console: group attach, descriptor/slave view, PDO input/output hex, selected-slave slices, synchronous SDO read/write, CoE object reads, runtime IO map, and ESI XML export from that map |
+| `GCMCliConsoleGUI` | Qt IPC console: group attach, descriptor/slave view, schema-driven PDO input/output tables, slave filtering/multiple selection, selected-slave slices, SDO descriptions/transfers, schema-driven CoE reads, runtime IO map, and ESI XML preview/export |
 
 The GUI targets are optional (`GCM4DR_BUILD_GUI_TOOLS`, default ON) and are
 built only when Qt6 or Qt5 Widgets is found. Installed names are
 `gcm4dr-config-gui` and `gcm-cli-console-gui`.
 
-### 13.2 CTest
+### 13.2 Developing and using client schemas
+
+The GUI implementation is in `tools/gcm_cli_console_gui.cxx`. Connect to a
+product group; it discovers actual RxPDO/TxPDO assignments and mapping entries
+through SDO. The JSON schema supplies semantic descriptions, not replacement
+PDO layouts. The experimental PDF-layout testing page is no longer present.
+
+1. Use [the JSON convention](tools/client/device-schema-convention.md) and
+   [example schemas](../examples/tools/client/) to describe one slave's identity,
+   input/output fields, offsets, primitive types and meanings, plus SDO entries.
+2. Click **Load Schema** beside the slave. Validation checks exact identity,
+   direction sizes, contiguous offsets, widths/types, duplicate addresses, SDO
+   access and agreement with active PDO entries. Failed loads retain the old
+   schema; accepted schemas remain scoped to the current connection.
+3. Input tables display **Object / Index / Bytes / Meaning**. Output tables
+   display **Object / Index / Value / Comment**; only Value is editable.
+   Device-specific names/descriptions come from JSON. Without a schema the GUI
+   shows neutral placeholders. Columns resize on schema/mapping updates.
+4. Filter slave entries and select with Ctrl/Shift. The first slave is selected
+   by default. Input/output tables share an adjustable horizontal splitter,
+   initialized to 30%/70%. Output controls use a vertical right-hand panel.
+5. **Send full image** intersects any explicit mask with selected visible slaves;
+   mask zero uses the selection. An empty selection does not send. The separate
+   selected-slave slice operation still targets its own combo-box selection.
+6. **Use latest output** loads the master's applied image; **Reset** only zeros
+   the editor. Output values continue cyclically after enqueue; editing or
+   closing the GUI does not issue a stop.
+7. Open live mapping windows with the TxPDO/RxPDO buttons. The output mapping
+   window distinguishes editor values from the master's applied image, neither
+   of which is device SDO readback.
+8. On the SDO page, select slave/index/subindex to see JSON field name, type,
+   access, meaning and optional metadata. Complete access is identified as a
+   record operation. Descriptions do not automatically issue transfers or
+   enforce firmware access rights.
+9. **Read CoE info** reads schema SDO entries except write-only/deprecated
+   entries, replacing the former hardcoded `kCoeObjects` list. Without a schema
+   it still discovers PDO mappings but performs no fixed diagnostic reads.
+   Timestamped readbacks are cached per slave and displayed for the current PDO
+   selection; select the relevant CoE slave and read again to refresh them.
+
+The output readback panel grows with the output group box. The ESI preview is a
+floatable, resizable dock with forward/backward text/index search. Generated
+ESI export describes the runtime byte image; it is not equivalent to loading a
+vendor's semantic ESI. Server-side ESI import remains disabled.
+
+DexHand JSON examples were derived from previously supplied ESI and user-protocol
+exports (source files are no longer bundled), including signed V1.1 current commands and firmware caveats. SEEPIN
+examples use the live 18-byte input/16-byte output mapping; the user confirmed
+PP is unsupported on that firmware. A successful mode readback is not proof of
+motion support. Match firmware and units before commanding hardware.
+
+### 13.3 Python and Java applications
+
+See [the examples README](../examples/grcm_cli/README.md) for dependencies,
+protobuf generation and runnable commands. Python uses ctypes; Java uses JNA.
+Both parse `proto/gcm_ipc.proto`'s `SegmentDescriptor`, use its slave-local slice
+locations and call the public `libgrcm_ipc_client` C ABI for synchronized queues.
+The schema alone does not implement shared-memory locks or ring publication.
+
+Default operation reads a PDO snapshot and statusword SDO. Writes require
+explicit `--pdo-write` or `--sdo-write` arguments. Samples validate ABI/layout
+versions and lengths, close handles on exit, and stop on errors. Production
+applications must handle group generation changes/reconnection and coordinate
+single-controller ownership. Java's binding requires 64-bit Linux. Keep blank
+lines between Java declarations and before/after control blocks.
+
+### 13.4 CTest
 
 | Test | Covers |
 |---|---|
@@ -638,3 +703,23 @@ Only one FoE transfer per group may be active, and no abort is provided.
 6. `gecm/ECAdapter.hxx` → `gecm/ECAdapter.cxx`.
 7. `server/GrcmRegistry.{hxx,cxx}` and `server/GrcmIpcClient.cxx`.
 8. `config/gcm4dr.ini` and `config/devices.ini`.
+
+## 18. Shared logging and startup troubleshooting
+
+`IConnAdapter` constructs one logger. `ECAdapter` accesses `sharedLogger()` and
+passes it to `GrcmRegistry`; owned components must reuse that instance rather
+than create competing file loggers. Compatibility TX/RX append methods prefix
+messages with `[TX]`/`[RX]`, and both level setters adjust the same logger.
+The active shared stream uses `log/gcm4dr-tx-<timestamp>.log`; the retained RX
+filename template is `gcm4dr-rx-`. Ensure `log/` is writable in the launch working
+directory, including when launching through CLion or systemd.
+
+`GrcmRegistry` logs failed `shmget`, `shmat`, `shmctl`, and `shmdt` operations
+with key, segment ID, requested size, PID/effective UID and errno. It also logs
+live-owner refusal and stale/incompatible registry reclamation. These details
+explain the otherwise generic registry `INTERNAL` startup error. Logging obeys
+the shared level and requires a successfully opened logger.
+
+Check processes and `ipcs -m` in the host namespace when debugging discovery;
+an isolated sandbox may show neither the actual server nor its segments. Do
+not remove a registry merely because it is invisible from another namespace.
