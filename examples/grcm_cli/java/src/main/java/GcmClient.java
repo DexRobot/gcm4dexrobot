@@ -1,3 +1,13 @@
+/**
+* This software is dual-licensed under GPLv3 and a commercial
+* license. See the file LICENSE.md distributed with this software for
+* full license information.
+*
+* Date: Nov 30th, 2026
+* Author: Zuo, Ruoyu
+*
+**/
+
 import com.sun.jna.*;
 import com.sun.jna.ptr.*;
 import dexrobot.ipc.GcmIpc.SegmentDescriptor;

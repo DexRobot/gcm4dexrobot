@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+# This software is dual-licensed under GPLv3 and a commercial
+# license. See the file LICENSE.md distributed with this software for
+# full license information.
+#
+# Date: Nov 25th, 2026
+# Author: Zuo, Ruoyu
+#
+
 #
 # Build, install and manage the gcm4dexrobot systemd service.
 #

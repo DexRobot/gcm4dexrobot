@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# This software is dual-licensed under GPLv3 and a commercial
+# license. See the file LICENSE.md distributed with this software for
+# full license information.
+#
+# Date: Nov 30th, 2026
+# Author: Zuo, Ruoyu
+#
+
 """Linux public C ABI + protobuf example; no output writes unless requested."""
 import argparse
 import ctypes as C
