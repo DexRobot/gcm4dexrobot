@@ -13,8 +13,7 @@
 #include "GrcmIpcConfig.hxx"
 #include "grcm_ipc.h"
 
-#include <pthread.h>
-#include <sys/types.h>
+#include "platform_ipc.hxx"
 
 #include <cstddef>
 #include <cstdint>

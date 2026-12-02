@@ -12,8 +12,14 @@
 #pragma once
 
 #include <soem/soem.h>
+#ifdef _WIN32
+// The bundled legacy pcap headers define this C keyword as a macro.
+#ifdef inline
+#undef inline
+#endif
+#endif
 
-#include <pthread.h>
+#include "platform_ipc.hxx"
 
 #include <algorithm>
 #include <atomic>
@@ -128,6 +134,9 @@ private:
     void startGroupSdo(GroupRuntime &group);
     void stopGroupSdo(GroupRuntime &group);
     void serviceSdoMailbox(std::chrono::steady_clock::time_point cycleEnd);
+    std::atomic<uint32_t> mailboxRequests{0};
+    std::atomic<uint64_t> mailboxServiceCalls{0};
+    std::atomic<uint64_t> mailboxServiceSkipped{0};
     [[nodiscard]] bool cyclicMailboxActive() const noexcept;
 
     // FoE runs on the per-group mailbox worker (the same thread as SDO) so

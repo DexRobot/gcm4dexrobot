@@ -10,8 +10,8 @@
 
 #include "GCMServerRWMem.hxx"
 
-#include <sys/ipc.h>
-#include <sys/shm.h>
+
+
 
 #include <atomic>
 #include <cerrno>
@@ -23,7 +23,7 @@
 #include <limits>
 #include <sstream>
 #include <thread>
-#include <unistd.h>
+
 
 namespace DexRobot
 {

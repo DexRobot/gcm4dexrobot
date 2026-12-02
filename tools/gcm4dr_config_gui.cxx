@@ -18,6 +18,7 @@
 #include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
+#include <QTimer>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFile>
@@ -58,6 +59,16 @@
 
 namespace
 {
+#ifdef _WIN32
+constexpr const char *defaultGcmPath = "config/gcm4dr.windows.ini";
+constexpr const char *defaultDevicesPath = "config/devices.ini";
+constexpr const char *defaultEsiPath = "config/esi";
+#else
+constexpr const char *defaultGcmPath = "/etc/dexrobot/gcm4dr.ini";
+constexpr const char *defaultDevicesPath = "/etc/dexrobot/devices.ini";
+constexpr const char *defaultEsiPath = "/etc/dexrobot/esi";
+#endif
+
 
 QString hex32(const quint32 value)
 {
@@ -642,7 +653,7 @@ private:
         connect(about, &QAction::triggered, this, [this]
         {
             QMessageBox::about(this, "GCM4DR Configuration Editor",
-                "Edit /etc/dexrobot/gcm4dr.ini and devices.ini.\n\n"
+                "Edit the master configuration and device inventory files.\n\n"
                 "The gcm4dr.ini editor preserves existing comments. "
                 "The devices.ini editor rewrites [device-*] sections from "
                 "the table model.");
@@ -791,7 +802,7 @@ private:
         strictMode_->setCurrentIndex(
             doc.value("global", "strict_slave_mode", "1").toInt() == 0 ? 0 : 1);
         deviceConfig_->setText(
-            doc.value("global", "device_config", "/etc/dexrobot/devices.ini"));
+            doc.value("global", "device_config", defaultDevicesPath));
 
         for (auto it = ipcSpins_.begin(); it != ipcSpins_.end(); ++it)
         {
@@ -812,7 +823,7 @@ private:
                 it.value()->setValue(value);
         }
 
-        esiPath_->setText(doc.value("esi", "path", "/etc/dexrobot/esi"));
+        esiPath_->setText(doc.value("esi", "path", defaultEsiPath));
         esiRequired_->setCurrentIndex(
             doc.value("esi", "required", "0").toInt() == 0 ? 0 : 1);
 
@@ -833,7 +844,7 @@ private:
     {
         const QString path = QFileDialog::getSaveFileName(
             this, "Save gcm4dr.ini", gcmPath_.isEmpty()
-                ? "/etc/dexrobot/gcm4dr.ini" : gcmPath_,
+                ? defaultGcmPath : gcmPath_,
             "INI files (*.ini);;All files (*)");
         if (!path.isEmpty())
             storeGcm(path);
@@ -882,7 +893,7 @@ private:
     {
         const QString path = QFileDialog::getOpenFileName(
             this, "Open gcm4dr.ini", gcmPath_.isEmpty()
-                ? "/etc/dexrobot/gcm4dr.ini" : gcmPath_,
+                ? defaultGcmPath : gcmPath_,
             "INI files (*.ini);;All files (*)");
         if (!path.isEmpty())
             loadGcm(path);
@@ -1221,7 +1232,7 @@ private:
     {
         const QString path = QFileDialog::getSaveFileName(
             this, "Save devices.ini", devicesPath_.isEmpty()
-                ? "/etc/dexrobot/devices.ini" : devicesPath_,
+                ? defaultDevicesPath : devicesPath_,
             "INI files (*.ini);;All files (*)");
         if (!path.isEmpty())
             storeDevices(path);
@@ -1271,7 +1282,7 @@ private:
     {
         const QString path = QFileDialog::getOpenFileName(
             this, "Open devices.ini", devicesPath_.isEmpty()
-                ? "/etc/dexrobot/devices.ini" : devicesPath_,
+                ? defaultDevicesPath : devicesPath_,
             "INI files (*.ini);;All files (*)");
         if (!path.isEmpty())
             loadDevices(path);
@@ -1279,19 +1290,26 @@ private:
 
     void loadDefaults()
     {
+#ifdef _WIN32
+        if (QFileInfo::exists("config/gcm4dr.windows.ini"))
+            loadGcm("config/gcm4dr.windows.ini");
+        if (QFileInfo::exists("config/devices.ini"))
+            loadDevices("config/devices.ini");
+#else
         const QString gcmDefault = QFileInfo::exists(
-                                       "/etc/dexrobot/gcm4dr.ini")
-                                       ? "/etc/dexrobot/gcm4dr.ini"
+                                       defaultGcmPath)
+                                       ? defaultGcmPath
                                        : "config/gcm4dr.ini";
         if (QFileInfo::exists(gcmDefault))
             loadGcm(gcmDefault);
 
         const QString devicesDefault = QFileInfo::exists(
-                                           "/etc/dexrobot/devices.ini")
-                                           ? "/etc/dexrobot/devices.ini"
+                                           defaultDevicesPath)
+                                           ? defaultDevicesPath
                                            : "config/devices.ini";
         if (QFileInfo::exists(devicesDefault))
             loadDevices(devicesDefault);
+#endif
     }
 
     IniDocument gcmDoc_;
@@ -1327,5 +1345,7 @@ int main(int argc, char **argv)
 
     ConfigWindow window;
     window.show();
+    if (app.arguments().contains("--smoke-test"))
+        QTimer::singleShot(250, &app, &QApplication::quit);
     return app.exec();
 }

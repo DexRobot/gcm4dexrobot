@@ -13,6 +13,7 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QTimer>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -2134,5 +2135,7 @@ int main(int argc, char **argv)
 
     CliConsoleWindow window;
     window.show();
+    if (app.arguments().contains("--smoke-test"))
+        QTimer::singleShot(250, &app, &QApplication::quit);
     return app.exec();
 }

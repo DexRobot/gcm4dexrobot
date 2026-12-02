@@ -18,11 +18,13 @@
 #include "GrcmEsiExport.hxx"
 
 #include <fcntl.h>
-#include <sys/ipc.h>
+
+#ifndef _WIN32
 #include <sys/mman.h>
-#include <sys/shm.h>
+#endif
+
 #include <sys/stat.h>
-#include <unistd.h>
+
 
 #if defined(__linux__)
 #include <linux/memfd.h>
@@ -706,6 +708,30 @@ grcm_result grcm_client_foe_write(grcm_client_t *client, uint16_t slave,
         grcm_client_foe_write_path(client, &request, timeout_ms, progress_cb,
                                    user, result);
     ::close(fd);
+    return rc;
+#elif defined(_WIN32)
+    char directory[MAX_PATH]{}, sourcePath[MAX_PATH]{};
+    if (!GetTempPathA(MAX_PATH, directory) || !GetTempFileNameA(directory, "gcm", 0, sourcePath))
+        return GRCM_ERR_INTERNAL;
+    HANDLE file = CreateFileA(sourcePath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ,
+                              nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
+    if (file == INVALID_HANDLE_VALUE) { DeleteFileA(sourcePath); return GRCM_ERR_INTERNAL; }
+    DWORD written = 0;
+    const bool ok = WriteFile(file, data, static_cast<DWORD>(length), &written, nullptr)
+                    && written == length && FlushFileBuffers(file);
+    CloseHandle(file);
+    if (!ok || std::strlen(sourcePath) >= sizeof(grcm_foe_request{}.source_path)) {
+        DeleteFileA(sourcePath); return GRCM_ERR_INTERNAL;
+    }
+    grcm_foe_request request{};
+    request.slave = slave; request.password = password;
+    request.timeout_ms = timeout_ms ? timeout_ms : kDefaultFoeTimeoutMs;
+    request.data_length = length; request.source_kind = GRCM_FOE_SOURCE_FILE;
+    std::snprintf(request.source_path, sizeof(request.source_path), "%s", sourcePath);
+    std::snprintf(request.filename, sizeof(request.filename), "%s",
+                  filename && *filename ? filename : GRCM_FOE_DEFAULT_FILENAME);
+    const auto rc = grcm_client_foe_write_path(client, &request, timeout_ms, progress_cb, user, result);
+    DeleteFileA(sourcePath);
     return rc;
 #else
     (void)slave;

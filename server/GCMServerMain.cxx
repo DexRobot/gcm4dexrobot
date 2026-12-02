@@ -202,7 +202,11 @@ void printUsage(const char *program)
         "  -t, --test              check whether <interface> can run an EtherCAT\n"
         "                          master, then exit (no frames are sent)\n"
         "  --ipc-config <file>     IPC sizing file (default\n"
+        #ifdef _WIN32
+        "                          config/gcm4dr.windows.ini; required)\n"
+#else
         "                          /etc/dexrobot/gcm4dr.ini; required)\n"
+#endif
         "  -h, --help              show this help\n",
         program);
 }

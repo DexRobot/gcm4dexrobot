@@ -35,7 +35,7 @@ endif()
 # ---------------------------------------------------------------------------
 # Public C ABI client library (installed for third-party applications)
 # ---------------------------------------------------------------------------
-if(UNIX)
+if(UNIX OR WIN32)
     add_library(grcm_ipc_client SHARED
         server/GrcmIpcClient.cxx
         server/GCMServerRWMem.cxx
@@ -45,6 +45,7 @@ if(UNIX)
     target_include_directories(grcm_ipc_client PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/server"
+        "${CMAKE_CURRENT_SOURCE_DIR}/common"
     )
 
     target_link_libraries(grcm_ipc_client PUBLIC Threads::Threads)
@@ -63,7 +64,13 @@ endif()
 set(SOEM_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
 # SDO is non-segmented and non-real-time; bound the mailbox send wait so the
 # shared bus cannot be held for SOEM's 20 ms default.
-set(EC_TIMEOUTTXM 2000 CACHE STRING "SOEM mailbox tx timeout (us)" FORCE)
+if(WIN32)
+    # Cyclic queue waits span multiple Windows PDO cycles; they do not hold
+    # the bus mutex or issue datagrams from the SDO worker.
+    set(EC_TIMEOUTTXM 20000 CACHE STRING "SOEM mailbox tx timeout (us)" FORCE)
+else()
+    set(EC_TIMEOUTTXM 2000 CACHE STRING "SOEM mailbox tx timeout (us)" FORCE)
+endif()
 add_subdirectory(contrib/soem)
 
 # ---------------------------------------------------------------------------
@@ -269,7 +276,7 @@ endif()
 # ---------------------------------------------------------------------------
 # Shared-memory reference client (development / integration tool)
 # ---------------------------------------------------------------------------
-if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/grcm_shm_client.cxx")
+if((UNIX OR WIN32) AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/grcm_shm_client.cxx")
     add_executable(GRCMShmClient
         tools/grcm_shm_client.cxx
     )
@@ -319,7 +326,7 @@ endif()
 # ---------------------------------------------------------------------------
 option(GCM4DR_BUILD_GUI_TOOLS "Build Qt Widgets GUI tools" ON)
 
-if(UNIX AND GCM4DR_BUILD_GUI_TOOLS)
+if((UNIX OR WIN32) AND GCM4DR_BUILD_GUI_TOOLS)
     find_package(Qt6 COMPONENTS Widgets QUIET)
     if(Qt6_FOUND)
         set(GCM4DR_QT_WIDGETS Qt6::Widgets)
@@ -351,6 +358,23 @@ if(UNIX AND GCM4DR_BUILD_GUI_TOOLS)
             INSTALL_RPATH "${GRCM_INSTALL_LIBDIR}"
         )
 
+        if(WIN32)
+            foreach(gui_target IN ITEMS GCM4DRConfigGui GCMCliConsoleGUI)
+                target_compile_definitions(${gui_target} PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+                target_compile_options(${gui_target} PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+                set_target_properties(${gui_target} PROPERTIES WIN32_EXECUTABLE TRUE)
+            endforeach()
+            find_program(GCM4DR_WINDEPLOYQT windeployqt HINTS "${Qt6_DIR}/../../../bin" "${Qt5_DIR}/../../../bin")
+            if(GCM4DR_WINDEPLOYQT)
+                foreach(gui_target IN ITEMS GCM4DRConfigGui GCMCliConsoleGUI)
+                    add_custom_command(TARGET ${gui_target} POST_BUILD
+                        COMMAND "${GCM4DR_WINDEPLOYQT}" --no-translations --no-compiler-runtime
+                            --no-opengl-sw "$<TARGET_FILE:${gui_target}>"
+                        VERBATIM)
+                endforeach()
+            endif()
+            install(TARGETS GCM4DRConfigGui GCMCliConsoleGUI RUNTIME DESTINATION "${GRCM_INSTALL_BINDIR}")
+        else()
         install(PROGRAMS "$<TARGET_FILE:GCM4DRConfigGui>"
             DESTINATION "${GRCM_INSTALL_BINDIR}"
             RENAME gcm4dr-config-gui
@@ -359,6 +383,7 @@ if(UNIX AND GCM4DR_BUILD_GUI_TOOLS)
             DESTINATION "${GRCM_INSTALL_BINDIR}"
             RENAME gcm-cli-console-gui
         )
+        endif()
     else()
         message(STATUS "Qt Widgets not found; GUI tools are not built")
     endif()
@@ -433,7 +458,7 @@ if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/DeviceManifestTest.cxx")
     add_test(NAME device_manifest_test COMMAND DeviceManifestTest)
 endif()
 
-if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/GrcmRegistryTest.cxx")
+if((UNIX OR WIN32) AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/GrcmRegistryTest.cxx")
     add_executable(GrcmRegistryTest
         tests/GrcmRegistryTest.cxx
         server/GrcmRegistry.cxx
@@ -455,7 +480,7 @@ if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/GrcmRegistryTest.cxx")
     add_test(NAME grcm_registry_test COMMAND GrcmRegistryTest)
 endif()
 
-if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/GrcmIpcTest.cxx")
+if((UNIX OR WIN32) AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/GrcmIpcTest.cxx")
     add_executable(GrcmIpcTest
         tests/GrcmIpcTest.cxx
         server/GCMServerRWMem.cxx
@@ -463,6 +488,7 @@ if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/GrcmIpcTest.cxx")
     )
 
     target_include_directories(GrcmIpcTest PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/common
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}/server
     )
@@ -538,4 +564,31 @@ if(TARGET GCM4DexRobot AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/AdminTest.c
             $<$<CONFIG:Debug>:/MDd>
             $<$<CONFIG:Release>:/MD>)
     endif()
+endif()
+
+if(WIN32)
+    set_target_properties(grcm_ipc_client PROPERTIES
+        WINDOWS_EXPORT_ALL_SYMBOLS ON
+        RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}")
+    target_compile_definitions(grcm_ipc_client PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    target_compile_definitions(GCM4DexRobot PRIVATE BUILD_DLL)
+    target_compile_definitions(GrcmRegistryTest PRIVATE BUILD_DLL NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    target_link_libraries(GCM4DexRobot PRIVATE iphlpapi)
+
+    add_executable(WindowsIpcProcessTest tests/WindowsIpcProcessTest.cxx
+        server/GrcmRegistry.cxx utils/logger.cxx utils/DateTimeUtils.cxx)
+    target_link_libraries(WindowsIpcProcessTest PRIVATE grcm_ipc_client)
+    target_include_directories(WindowsIpcProcessTest PRIVATE common utils)
+    target_compile_definitions(WindowsIpcProcessTest PRIVATE BUILD_DLL NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    set_target_properties(WindowsIpcProcessTest PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}")
+    add_test(NAME windows_ipc_process_test COMMAND WindowsIpcProcessTest)
+    set_tests_properties(windows_ipc_process_test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+endif()
+
+if(TARGET GCM4DRConfigGui AND TARGET GCMCliConsoleGUI)
+    add_test(NAME config_gui_startup COMMAND GCM4DRConfigGui --smoke-test)
+    add_test(NAME console_gui_startup COMMAND GCMCliConsoleGUI --smoke-test)
+    set_tests_properties(config_gui_startup console_gui_startup PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=${Qt6_DIR}/../../../plugins/platforms" TIMEOUT 20
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()

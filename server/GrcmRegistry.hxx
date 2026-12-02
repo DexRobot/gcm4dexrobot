@@ -13,7 +13,7 @@
 #include "grcm_ipc.h"
 #include "logger.hxx"
 
-#include <sys/types.h>
+#include "platform_ipc.hxx"
 
 #include <cstdint>
 #include <string>

@@ -2,6 +2,9 @@
 
 General standalone EtherCAT master for DexRobot.
 
+For the Windows console build, dependencies, IPC scope and hardware validation,
+see [Windows instructions](docs/windows.md).
+
 ## Architecture
 
 See [`docs/system-architecture.md`](docs/system-architecture.md) for the complete

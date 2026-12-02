@@ -15,12 +15,15 @@
 #include "gcm_ipc.pb.h"
 
 #include <fcntl.h>
+#ifndef _WIN32
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <cerrno>
 #include <fstream>
+#include <filesystem>
 #include <system_error>
 #include <utility>
 
@@ -36,8 +39,13 @@ namespace DexRobot::EC
 namespace
 {
 
+#ifdef _WIN32
+constexpr const char *DEFAULT_IPC_CONFIG_PATH = "config/gcm4dr.windows.ini";
+constexpr const char *DEFAULT_DEVICE_CONFIG_PATH = "config/devices.ini";
+#else
 constexpr const char *DEFAULT_IPC_CONFIG_PATH = "/etc/dexrobot/gcm4dr.ini";
 constexpr const char *DEFAULT_DEVICE_CONFIG_PATH = "/etc/dexrobot/devices.ini";
+#endif
 
 // SOEM exposes one FOEhook per context and the hook receives no user pointer,
 // so keep the owning adapter in a file-scope slot while the bus is open.
@@ -55,8 +63,21 @@ size_t boundedStrLen(const char *text, const size_t capacity)
     return length;
 }
 
+void unmapFoe(void *map, size_t length) {
+#ifdef _WIN32
+    (void)length; UnmapViewOfFile(map);
+#else
+    ::munmap(map, length);
+#endif
+}
+
 bool isAllowedFoeSource(const uint8_t kind, const char *path)
 {
+#ifdef _WIN32
+    return kind == GRCM_FOE_SOURCE_FILE && path && std::strlen(path) > 3
+           && std::isalpha(static_cast<unsigned char>(path[0])) && path[1] == ':'
+           && (path[2] == '\\' || path[2] == '/');
+#else
     if (path == nullptr || path[0] != '/')
         return false;
 
@@ -70,6 +91,7 @@ bool isAllowedFoeSource(const uint8_t kind, const char *path)
         return std::strncmp(path, "/dev/shm/", 9) == 0;
 
     return false;
+#endif
 }
 
 bool startDebugEnabled()
@@ -1252,6 +1274,20 @@ bool ECAdapter::loadDeviceValidationConfig(std::string &error)
         return true;
     }
 
+#ifdef _WIN32
+    // Retain existing working-directory paths, but support launching from
+    // elsewhere when the inventory is beside the explicitly selected INI.
+    const std::filesystem::path inventory(manifestPath);
+    if (inventory.is_relative() && !std::filesystem::exists(inventory)) {
+        const std::filesystem::path configFile(ipcConfigPath.empty()
+            ? DEFAULT_IPC_CONFIG_PATH : ipcConfigPath);
+        auto candidate = configFile.parent_path() / inventory;
+        if (!std::filesystem::exists(candidate) && inventory.parent_path() == "config")
+            candidate = configFile.parent_path() / inventory.filename();
+        if (std::filesystem::exists(candidate))
+            manifestPath = std::filesystem::absolute(candidate).string();
+    }
+#endif
     std::string loadError;
     if (!deviceManifest.load(manifestPath, loadError))
     {
@@ -1326,9 +1362,15 @@ void ECAdapter::serviceSdoMailbox(
 
     for (uint16_t op = 0; op < cfg.sdoMailboxOpsPerCycle; ++op)
     {
-        if (std::chrono::steady_clock::now() + guard >= cycleEnd)
+        // A late PDO exchange must not starve an already waiting SDO.
+        // Guarantee one bounded handler call, then respect the normal guard.
+        if (std::chrono::steady_clock::now() + guard >= cycleEnd
+            && (op != 0 || mailboxRequests.load(std::memory_order_relaxed) == 0)) {
+            mailboxServiceSkipped.fetch_add(1, std::memory_order_relaxed);
             break;
+        }
 
+        mailboxServiceCalls.fetch_add(1, std::memory_order_relaxed);
         ecx_mbxhandler(&bus.ctx, 0, 1);
     }
 }
@@ -1512,6 +1554,8 @@ void ECAdapter::sdoProc(GroupRuntime &group)
                         cyclic ? cfg.sdoCyclicTimeoutUs
                                : cfg.sdoBlockingTimeoutUs);
 
+                    const auto serviceBefore = mailboxServiceCalls.load();
+                    const auto skippedBefore = mailboxServiceSkipped.load();
                     const auto t0 = std::chrono::steady_clock::now();
 
                     const auto transfer = [&]() -> int32_t
@@ -1547,7 +1591,9 @@ void ECAdapter::sdoProc(GroupRuntime &group)
 
                     if (cyclic)
                     {
+                        mailboxRequests.fetch_add(1, std::memory_order_relaxed);
                         native = transfer();
+                        mailboxRequests.fetch_sub(1, std::memory_order_relaxed);
                     }
                     else
                     {
@@ -1561,6 +1607,9 @@ void ECAdapter::sdoProc(GroupRuntime &group)
                         + " group='" + group.name + "'"
                         + " seq=" + std::to_string(sequence)
                         + (cyclic ? " cyclic" : " blocking")
+                        + " object=" + std::to_string(request.index) + ":" + std::to_string(request.subindex)
+                        + " mailboxCalls=" + std::to_string(mailboxServiceCalls.load() - serviceBefore)
+                        + " mailboxSkipped=" + std::to_string(mailboxServiceSkipped.load() - skippedBefore)
                         + " native=" + std::to_string(native)
                         + " elapsedUs=" + std::to_string(
                               std::chrono::duration_cast<std::chrono::microseconds>(
@@ -1683,6 +1732,29 @@ bool ECAdapter::processFoeRequest(GroupRuntime &group,
                     "(check [sdo] cyclic_mailbox)");
     }
 
+#ifdef _WIN32
+    HANDLE file = CreateFileA(sourcePath.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                              nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return fail(-EACCES, "cannot open FoE source");
+    BY_HANDLE_FILE_INFORMATION info{};
+    LARGE_INTEGER size{};
+    if (!GetFileInformationByHandle(file, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) ||
+        !GetFileSizeEx(file, &size) || request.data_offset + request.data_length < request.data_offset ||
+        request.data_offset + request.data_length > static_cast<uint64_t>(size.QuadPart)) {
+        CloseHandle(file); return fail(-EINVAL, "invalid FoE source or range");
+    }
+    SYSTEM_INFO systemInfo{}; GetSystemInfo(&systemInfo);
+    const uint64_t aligned = request.data_offset / systemInfo.dwAllocationGranularity * systemInfo.dwAllocationGranularity;
+    const size_t delta = static_cast<size_t>(request.data_offset - aligned);
+    const size_t mapLength = static_cast<size_t>(request.data_length) + delta;
+    HANDLE mapping = CreateFileMappingA(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
+    void *map = mapping ? MapViewOfFile(mapping, FILE_MAP_READ, DWORD(aligned >> 32), DWORD(aligned), mapLength) : nullptr;
+    if (mapping) CloseHandle(mapping);
+    CloseHandle(file);
+    if (!map) return fail(-ENOMEM, "cannot map FoE source");
+    const void *data = static_cast<const uint8_t *>(map) + delta;
+#else
     int flags = O_RDONLY | O_CLOEXEC;
     if (request.source_kind == GRCM_FOE_SOURCE_FILE)
         flags |= O_NOFOLLOW;
@@ -1741,11 +1813,12 @@ bool ECAdapter::processFoeRequest(GroupRuntime &group,
 
     const void *data = static_cast<const uint8_t *>(map) + delta;
 
+#endif
     const size_t nameLength =
         boundedStrLen(request.filename, sizeof(request.filename));
     if (nameLength == sizeof(request.filename))
     {
-        ::munmap(map, mapLength);
+        unmapFoe(map, mapLength);
         return fail(-EINVAL, "FoE filename is not NUL-terminated");
     }
 
@@ -1758,7 +1831,7 @@ bool ECAdapter::processFoeRequest(GroupRuntime &group,
     if (!group.sdoRunning.load(std::memory_order_relaxed)
         || stopRequestedNow())
     {
-        ::munmap(map, mapLength);
+        unmapFoe(map, mapLength);
         return fail(-ECANCELED, "FoE cancelled before it started");
     }
 
@@ -1776,7 +1849,7 @@ bool ECAdapter::processFoeRequest(GroupRuntime &group,
         const_cast<void *>(data), FOE_MAILBOX_TIMEOUT_US);
 
     activeFoe = FoeTransfer{};
-    ::munmap(map, mapLength);
+    unmapFoe(map, mapLength);
 
     if (rc > 0)
     {

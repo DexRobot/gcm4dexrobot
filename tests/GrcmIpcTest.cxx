@@ -11,9 +11,9 @@
 #include "GCMServerRWMem.hxx"
 #include "GrcmEsiExport.hxx"
 
-#include <sys/ipc.h>
-#include <sys/shm.h>
-#include <unistd.h>
+#include "platform_ipc.hxx"
+
+
 
 #include <cstdio>
 #include <cstring>

@@ -9,6 +9,10 @@
 **/
 
 #include <cstring>
+#include <algorithm>
+#include <cctype>
+#include <algorithm>
+#include <cctype>
 #include <soem/soem.h>
 
 #if defined(__linux__)
@@ -22,6 +26,11 @@
 #endif
 
 #include "ConnInterfaceContainer.hxx"
+#ifdef _WIN32
+#include <iphlpapi.h>
+#include <ipifcons.h>
+#include <vector>
+#endif
 
 namespace DexRobot::EC
 {
@@ -32,7 +41,7 @@ namespace DexRobot::EC
 ///
 /////////////////////////////////////////////////////////////////////////////////
 #if !defined(__linux__)
-bool AdapterProbe::containsNoCase(std::string_view haystack, std::string_view needle)
+bool ConnInterfaceContainer::containsNoCase(std::string_view haystack, std::string_view needle)
 {
     const auto it = std::search(
         haystack.begin(), haystack.end(), needle.begin(), needle.end(),
@@ -44,14 +53,14 @@ bool AdapterProbe::containsNoCase(std::string_view haystack, std::string_view ne
     return it != haystack.end();
 }
 
-bool AdapterProbe::looksLikeLoopback(std::string_view name, std::string_view desc)
+bool ConnInterfaceContainer::looksLikeLoopback(std::string_view name, std::string_view desc)
 {
     return containsNoCase(name, "loopback") || containsNoCase(desc, "loopback");
 }
 
 // Best effort for platforms without an OS-level query: pcap descriptions are
 // localized, so only English-looking wireless adapters are recognized.
-bool AdapterProbe::looksLikeWireless(std::string_view desc)
+bool ConnInterfaceContainer::looksLikeWireless(std::string_view desc)
 {
     return containsNoCase(desc, "wireless") || containsNoCase(desc, "wi-fi") ||
            containsNoCase(desc, "wifi") || containsNoCase(desc, "wlan") ||
@@ -176,6 +185,36 @@ InterfaceProbe ConnInterfaceContainer::testInterface(const std::string &ifname, 
         }
     }
     ec_free_adapters(adapters);
+#ifdef _WIN32
+    ULONG bytes = 16384;
+    std::vector<unsigned char> buffer(bytes);
+    ULONG rc = GetAdaptersAddresses(AF_UNSPEC, 0, nullptr,
+                                    reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data()), &bytes);
+    if (rc == ERROR_BUFFER_OVERFLOW) {
+        buffer.resize(bytes);
+        rc = GetAdaptersAddresses(AF_UNSPEC, 0, nullptr,
+                                  reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data()), &bytes);
+    }
+    if (rc == NO_ERROR && probe.exists) {
+        for (auto *entry = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data()); entry; entry=entry->Next) {
+            if (!containsNoCase(ifname, entry->AdapterName)) continue;
+            probe.detailed = true;
+            probe.linkUp = entry->OperStatus == IfOperStatusUp;
+            probe.plugged = probe.linkUp;
+            probe.loopback = entry->IfType == IF_TYPE_SOFTWARE_LOOPBACK;
+            probe.wireless = entry->IfType == IF_TYPE_IEEE80211;
+            if (!probe.loopback && !probe.wireless) {
+                char pcapError[PCAP_ERRBUF_SIZE]{};
+                pcap_t *capture = pcap_open_live(ifname.c_str(), 65536, 0, 1, pcapError);
+                probe.rawSocket = capture != nullptr;
+                if (capture) pcap_close(capture);
+                else error = std::string("cannot open packet capture: ") + pcapError;
+            }
+            if (!probe.linkUp) error = "Ethernet link is down; connect and power the EtherCAT device";
+            break;
+        }
+    }
+#endif
 
     if (!probe.exists)
     {
