@@ -286,7 +286,7 @@ private:
 
     // Active device groups and their registry/discovery state.
     std::vector<std::unique_ptr<GroupRuntime>> groups;
-    std::unique_ptr<GrcmRegistry>              registry;
+    std::shared_ptr<GrcmRegistry>              registry;
 
     // FoE is global to the SOEM context (one FOEhook), so only one transfer
     // runs at a time even when several groups are active.

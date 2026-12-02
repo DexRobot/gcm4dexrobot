@@ -18,8 +18,11 @@
 #include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
+#include <QIcon>
 #include <QTimer>
+#include <QTemporaryDir>
 #include <QCheckBox>
+#include <QCloseEvent>
 #include <QComboBox>
 #include <QFile>
 #include <QFileDialog>
@@ -53,6 +56,7 @@
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
 #include <QWidget>
+#include "SystemPage.hxx"
 
 #include <array>
 #include <algorithm>
@@ -177,6 +181,18 @@ public:
                 return valuePart;
         }
         return fallback;
+    }
+
+    void setFirstValue(const QString &section, const QString &key, const QString &value) {
+        setValue(section, key, value);
+        int start = 0, end = 0;
+        if (!sectionRange(section, start, end)) return;
+        for (int i = end - 1; i > start; --i) {
+            QString existingKey, existingValue;
+            if (splitKeyValue(lines_[i], existingKey, existingValue) && existingKey == key)
+                lines_.removeAt(i);
+        }
+        lines_.insert(start + 1, key + " = " + value);
     }
 
     void setValue(const QString &section, const QString &key,
@@ -608,13 +624,59 @@ public:
         statusBar()->showMessage("Ready");
 
         loadDefaults();
+        savedGcmState_ = gcmState();
+        QTimer::singleShot(0, systemPage_, [this] { systemPage_->initialize(); });
     }
+    ~ConfigWindow() override { systemPage_->shutdown(); }
+
+protected:
+    void closeEvent(QCloseEvent *event) override {
+        if (gcmState() != savedGcmState_) {
+            const auto answer = QMessageBox::warning(this, "Unsaved GCM configuration",
+                "The GCM configuration has unsaved changes. Save before exiting?",
+                QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
+                QMessageBox::Save);
+            if (answer == QMessageBox::Cancel) { event->ignore(); return; }
+            if (answer == QMessageBox::Save) {
+                saveGcm();
+                if (gcmState() != savedGcmState_) { event->ignore(); return; }
+            }
+        }
+        systemPage_->shutdown();
+        event->accept();
+    }
+
+
 
 private:
     QTabWidget *buildTabs()
     {
         auto *tabs = new QTabWidget(this);
+        tabs_ = tabs;
+        systemPage_ = new SystemPage(this);
+        systemPage_->saveInterfaces = [this](const QStringList &values) {
+            if (gcmPath_.isEmpty()) {
+                QMessageBox::warning(this, "No configuration file", "Open gcm4dr.ini before saving interfaces.");
+                return false;
+            }
+            IniDocument document; QString error;
+            if (!document.load(gcmPath_, error)) {
+                QMessageBox::warning(this, "Cannot load configuration", error); return false;
+            }
+            document.setFirstValue("global", "interfaces", values.join(", "));
+            if (!document.save(gcmPath_, error)) {
+                QMessageBox::warning(this, "Cannot save interfaces", error); return false;
+            }
+            gcmDoc_.setFirstValue("global", "interfaces", values.join(", "));
+            interfacesDisplay_->setText(values.join(", "));
+            return true;
+        };
+        tabs->addTab(systemPage_, "System");
+#ifdef _WIN32
+        tabs->addTab(buildGcmTab(), "gcm4dr.windows.ini");
+#else
         tabs->addTab(buildGcmTab(), "gcm4dr.ini");
+#endif
         tabs->addTab(buildDevicesTab(), "devices.ini");
         return tabs;
     }
@@ -698,6 +760,11 @@ private:
 
         auto *global = new QGroupBox("[global]", content);
         auto *globalForm = new QFormLayout(global);
+        interfacesDisplay_ = new QLineEdit(global);
+        interfacesDisplay_->setObjectName("globalInterfaces");
+        interfacesDisplay_->setReadOnly(true);
+        interfacesDisplay_->setPlaceholderText("Select and save interfaces on the System tab");
+        globalForm->addRow("interfaces", interfacesDisplay_);
         strictMode_ = new QComboBox(global);
         strictMode_->addItem("0 - non-strict / name mapping", 0);
         strictMode_->addItem("1 - strict identity (default)", 1);
@@ -708,6 +775,32 @@ private:
         auto *deviceBrowse = new QPushButton("Browse...", global);
         deviceRow->addWidget(deviceConfig_, 1);
         deviceRow->addWidget(deviceBrowse);
+        auto *deviceEdit = new QPushButton("Edit", global);
+        deviceEdit->setToolTip("Open device_config in the devices.ini editor");
+        deviceRow->addWidget(deviceEdit);
+        connect(deviceEdit, &QPushButton::clicked, this, [this] {
+            QString path = deviceConfig_->text().trimmed();
+            if (path.isEmpty()) {
+                QMessageBox::warning(this, "No inventory selected", "Select device_config first.");
+                return;
+            }
+            if (QFileInfo(path).isRelative() && !QFileInfo::exists(path)) {
+                const QDir directory = QFileInfo(gcmPath_).absoluteDir();
+                auto candidate = directory.filePath(path);
+                if (!QFileInfo::exists(candidate) && QFileInfo(path).path() == "config")
+                    candidate = directory.filePath(QFileInfo(path).fileName());
+                path = candidate;
+            }
+            path = QFileInfo(path).absoluteFilePath();
+            if (path != QFileInfo(devicesPath_).absoluteFilePath() || devicesPath_.isEmpty()) {
+                if (QMessageBox::question(this, "Open device inventory",
+                        "Load the selected inventory? Unsaved edits in devices.ini will be replaced.",
+                        QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) return;
+                loadDevices(path);
+                if (QFileInfo(devicesPath_).absoluteFilePath() != path) return;
+            }
+            tabs_->setCurrentIndex(2);
+        });
         globalForm->addRow("device_config", deviceRow);
         connect(deviceBrowse, &QPushButton::clicked, this, [this]
         {
@@ -797,6 +890,8 @@ private:
 
         gcmDoc_ = doc;
         gcmPath_ = path;
+        systemPage_->setSavedInterfaces(doc.value("global", "interfaces"));
+        interfacesDisplay_->setText(doc.value("global", "interfaces"));
         gcmPathLabel_->setText(path);
 
         strictMode_->setCurrentIndex(
@@ -827,6 +922,7 @@ private:
         esiRequired_->setCurrentIndex(
             doc.value("esi", "required", "0").toInt() == 0 ? 0 : 1);
 
+        savedGcmState_ = gcmState();
         statusBar()->showMessage("Loaded " + path, 4000);
     }
 
@@ -848,6 +944,15 @@ private:
             "INI files (*.ini);;All files (*)");
         if (!path.isEmpty())
             storeGcm(path);
+    }
+
+    QStringList gcmState() const {
+        QStringList state{deviceConfig_->text(), QString::number(strictMode_->currentIndex()),
+            QString::number(cyclicMailbox_->currentIndex()), esiPath_->text(),
+            QString::number(esiRequired_->currentIndex())};
+        for (auto *spin : ipcSpins_) state << QString::number(spin->value());
+        for (auto *spin : sdoSpins_) state << QString::number(spin->value());
+        return state;
     }
 
     void storeGcm(const QString &path)
@@ -886,6 +991,7 @@ private:
         gcmDoc_ = doc;
         gcmPath_ = path;
         gcmPathLabel_->setText(path);
+        savedGcmState_ = gcmState();
         statusBar()->showMessage("Saved " + path, 4000);
     }
 
@@ -910,6 +1016,18 @@ private:
         devicesPathLabel_ = new QLineEdit(page);
         devicesPathLabel_->setReadOnly(true);
         pathRow->addWidget(devicesPathLabel_, 1);
+        auto *apply = new QPushButton("Apply to GCM", page);
+        apply->setToolTip("Copy this inventory path to device_config; save the GCM configuration to persist it");
+        pathRow->addWidget(apply);
+        connect(apply, &QPushButton::clicked, this, [this] {
+            if (devicesPath_.isEmpty()) {
+                QMessageBox::warning(this, "No inventory loaded", "Open or save a devices.ini file first.");
+                return;
+            }
+            deviceConfig_->setText(QFileInfo(devicesPath_).absoluteFilePath());
+            tabs_->setCurrentIndex(1);
+            statusBar()->showMessage("Inventory path applied to device_config. Save the GCM configuration to persist it.", 6000);
+        });
         auto *open = new QPushButton("Open...", page);
         auto *save = new QPushButton("Save", page);
         auto *saveAs = new QPushButton("Save As...", page);
@@ -1290,31 +1408,44 @@ private:
 
     void loadDefaults()
     {
+        QStringList roots;
 #ifdef _WIN32
-        if (QFileInfo::exists("config/gcm4dr.windows.ini"))
-            loadGcm("config/gcm4dr.windows.ini");
-        if (QFileInfo::exists("config/devices.ini"))
-            loadDevices("config/devices.ini");
+        roots << QDir(qEnvironmentVariable("ProgramData", "C:/ProgramData")).filePath("DexRobot/GCM/config");
 #else
-        const QString gcmDefault = QFileInfo::exists(
-                                       defaultGcmPath)
-                                       ? defaultGcmPath
-                                       : "config/gcm4dr.ini";
-        if (QFileInfo::exists(gcmDefault))
-            loadGcm(gcmDefault);
-
-        const QString devicesDefault = QFileInfo::exists(
-                                           defaultDevicesPath)
-                                           ? defaultDevicesPath
-                                           : "config/devices.ini";
-        if (QFileInfo::exists(devicesDefault))
-            loadDevices(devicesDefault);
+        roots << "/etc/dexrobot";
 #endif
+        // Resolve repository configs relative to the executable too, so
+        // double-clicking a build output works regardless of its launch CWD.
+        QDir directory(QCoreApplication::applicationDirPath());
+        for (int level = 0; level < 8; ++level) {
+            roots << directory.filePath("config");
+            if (!directory.cdUp()) break;
+        }
+        roots << QDir::current().filePath("config");
+        roots.removeDuplicates();
+        for (const auto &root : roots) {
+#ifdef _WIN32
+            const auto candidate = QDir(root).filePath("gcm4dr.windows.ini");
+#else
+            const auto candidate = QDir(root).filePath("gcm4dr.ini");
+#endif
+            if (!QFileInfo(candidate).isFile()) continue;
+            loadGcm(QFileInfo(candidate).absoluteFilePath());
+            // Keep the inventory from the same configuration directory.
+            const auto devices = QDir(root).filePath("devices.ini");
+            if (QFileInfo(devices).isFile()) loadDevices(QFileInfo(devices).absoluteFilePath());
+            return;
+        }
+        gcmPathLabel_->setPlaceholderText("No configuration found ? use Open to select an existing INI file");
     }
 
+    QStringList savedGcmState_;
+    QTabWidget *tabs_ = nullptr;
+    SystemPage *systemPage_ = nullptr;
     IniDocument gcmDoc_;
     QString gcmPath_;
     QLineEdit *gcmPathLabel_ = nullptr;
+    QLineEdit *interfacesDisplay_ = nullptr;
     QComboBox *strictMode_ = nullptr;
     QLineEdit *deviceConfig_ = nullptr;
     QMap<QString, QSpinBox *> ipcSpins_;
@@ -1341,11 +1472,39 @@ private:
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    app.setWindowIcon(QIcon(":/dexrobot/icon.png"));
     app.setApplicationName("GCM4DR Configuration Editor");
 
+    if (app.arguments().contains("--system-self-test")) {
+        QTemporaryDir temporary;
+        const QString path = temporary.filePath("gcm4dr.ini");
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly)) return 10;
+        file.write("# preserved\n[global]\nstrict_slave_mode=1\ninterfaces=old\ninterfaces=duplicate\n[ipc]\npdo_queue_depth=8\n");
+        file.close();
+        IniDocument document; QString error;
+        if (!document.load(path, error)) return 11;
+        const QString value = "eth0, \\Device\\NPF_{TEST}";
+        document.setFirstValue("global", "interfaces", value);
+        if (!document.save(path, error)) return 12;
+        if (!file.open(QIODevice::ReadOnly)) return 13;
+        auto saved = file.readAll(); file.close();
+        saved.replace("\r\n", "\n");
+        if (!saved.contains("[global]\ninterfaces = ") || saved.count("interfaces") != 1
+            || !saved.contains("# preserved") || !saved.contains("strict_slave_mode=1")
+            || !saved.contains("pdo_queue_depth=8")) return 14;
+        SystemPage page;
+        page.setSavedInterfaces("eth0, eth0, eth1");
+        auto *list = page.findChild<QListWidget *>("serviceInterfaces");
+        auto *combo = page.findChild<QComboBox *>("systemInterfaces");
+        if (!list || list->count() != 2 || list->isEnabled() || !combo || !combo->isEnabled()) return 15;
+        return 0;
+    }
     ConfigWindow window;
     window.show();
     if (app.arguments().contains("--smoke-test"))
         QTimer::singleShot(250, &app, &QApplication::quit);
+    if (app.arguments().contains("--system-lifecycle-test"))
+        QTimer::singleShot(2500, &app, &QApplication::quit);
     return app.exec();
 }

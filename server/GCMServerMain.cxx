@@ -10,6 +10,10 @@
 
 #include "ECAdapter.hxx"
 #include "cpu_utils.hxx"
+#include "IniConfig.hxx"
+#include "SystemInspection.hxx"
+#include <sstream>
+#include <algorithm>
 
 #include <cerrno>
 #include <chrono>
@@ -207,6 +211,9 @@ void printUsage(const char *program)
 #else
         "                          /etc/dexrobot/gcm4dr.ini; required)\n"
 #endif
+        "  --list-interfaces       list physical Ethernet NICs for System setup\n"
+        "  --inspect              read SII identity and CoE maps on -i (PRE_OP)\n"
+        "  With no -i, [global] interfaces supplies a comma-separated NIC list.\n"
         "  -h, --help              show this help\n",
         program);
 }
@@ -269,12 +276,11 @@ void onStopSignal(int)
 
 } // namespace
 
-int main(int argc, char **argv)
+int runGcm(int argc, char **argv)
 {
-    IConnAdapter::PTR adapter = nullptr;
-
     std::string interface_name;
     bool testOnly = false;
+    bool inspect = false;
 
     std::string ipcConfigPath;
 
@@ -291,6 +297,8 @@ int main(int argc, char **argv)
             }
             interface_name = argv[++i];
         }
+        else if (arg == "--inspect") { inspect = true; }
+        else if (arg == "--list-interfaces") { return listInspectionInterfaces(); }
         else if (arg == "-t" || arg == "--test")
         {
             testOnly = true;
@@ -322,84 +330,64 @@ int main(int argc, char **argv)
     // them before the first testInterface() call.
     ensureCapabilities(argc, argv);
 
-    if (interface_name.empty())
-    {
-        if (testOnly)
-        {
-            std::fprintf(stderr, "%s: -t requires an interface (-i <interface>)\n\n",
-                         argv[0]);
-            printUsage(argv[0]);
-            return 2;
-        }
-
-        if (interface_name.empty())
-        {
-            ConnInterfaceContainer ifContainer;
-
-            if (ifContainer.isEmpty())
-            {
-                std::fprintf(stderr, "%s: no usable EtherCAT interface found. Please provide a specific interface name "
-                             "by using -t -i <interface> for more details to see if it's usable\n",
-                             argv[0]);
-                return 1;
-            }
-
-            for (const auto &kv: ifContainer)
-            {
-                adapter = ConnInterfaceContainer::tryCreateMaster(kv.first, EtherCAT);
-                if (adapter == nullptr)
-                    continue;
-
-                interface_name = kv.first;
-                break;
-            }
-        }
-
-        std::printf("Selected interface '%s' (first usable)\n", interface_name.c_str());
-        std::fflush(stdout);
+    if (inspect) {
+        if (interface_name.empty()) { std::fprintf(stderr, "--inspect requires -i\n"); return 2; }
+        return inspectInterface(interface_name);
     }
-
-    std::string probeError;
-
-    const auto probe = ConnInterfaceContainer::testInterface(interface_name, probeError);
-    if (testOnly)
-    {
-        printProbe(interface_name, probe, probeError);
+    std::vector<std::string> interfaceNames;
+    bool configuredInterfaces = false;
+    if (!interface_name.empty()) interfaceNames.push_back(interface_name);
+    else if (!testOnly) {
+        DexRobot::IniConfig ini; std::string error, configured;
+#ifdef _WIN32
+        const std::string path = ipcConfigPath.empty() ? "config/gcm4dr.windows.ini" : ipcConfigPath;
+#else
+        const std::string path = ipcConfigPath.empty() ? "/etc/dexrobot/gcm4dr.ini" : ipcConfigPath;
+#endif
+        if (ini.load(path, error) && ini.has("global", "interfaces")) {
+            configuredInterfaces = true;
+            ini.getString("global", "interfaces", configured, error);
+            std::istringstream values(configured); std::string value;
+            while (std::getline(values, value, ',')) {
+                const auto begin = value.find_first_not_of(" \t");
+                if (begin == std::string::npos) continue;
+                value = value.substr(begin, value.find_last_not_of(" \t") - begin + 1);
+                if (std::find(interfaceNames.begin(), interfaceNames.end(), value) == interfaceNames.end())
+                    interfaceNames.push_back(value);
+            }
+        }
+        if (interfaceNames.empty() && !configuredInterfaces) {
+            ConnInterfaceContainer available;
+            if (!available.empty()) interfaceNames.push_back(available.begin()->first);
+        }
+    }
+    if (interfaceNames.empty()) { std::fprintf(stderr, "No interface selected; use -i or [global] interfaces\n"); return 2; }
+    if (testOnly) {
+        std::string error;
+        auto probe = ConnInterfaceContainer::testInterface(interfaceNames.front(), error);
+        printProbe(interfaceNames.front(), probe, error);
         return probe.usable() ? 0 : 1;
     }
-
-    if (probe.usable() && adapter == nullptr)
-    {
-        adapter = ConnInterfaceContainer::tryCreateMaster(interface_name, EtherCAT);
-    }
-
-    if (!probe.usable() || adapter == nullptr)
-    {
-        printProbe(interface_name, probe, probeError);
-        std::fflush(stdout);
-        std::fprintf(stderr, "interface '%s' is not usable for EtherCAT\n",
-                     interface_name.c_str());
-        return 1;
+    std::vector<IConnAdapter::PTR> adapters;
+    for (const auto &name : interfaceNames) {
+        std::printf("Selected interface '%s'\n", name.c_str());
+        auto item = ConnInterfaceContainer::tryCreateMaster(name, EtherCAT);
+        if (!item) return 1;
+        adapters.push_back(item);
     }
 
     std::signal(SIGINT, onStopSignal);
     std::signal(SIGTERM, onStopSignal);
 
-    // start() launches the supervisor and returns immediately. The supervisor
-    // polls the signal flag, so SIGINT/SIGTERM stops scanning/reconnection.
-    if (auto *ec = dynamic_cast<DexRobot::EC::ECAdapter *>(adapter.get()); ec != nullptr)
-    {
-        ec->setIpcConfigFile(ipcConfigPath);
-        ec->watchStopFlag(&g_stopRequested);
+    for (auto &item : adapters) {
+        auto *ec = dynamic_cast<DexRobot::EC::ECAdapter *>(item.get());
+        if (ec) { ec->setIpcConfigFile(ipcConfigPath); ec->watchStopFlag(&g_stopRequested); }
+        if (!item->start()) {
+            for (auto &active : adapters) active->close();
+            return g_stopRequested ? 0 : 1;
+        }
+        item->listen(true);
     }
-
-    if (!adapter->start())
-    {
-        // Stopped by a signal: a clean shutdown, not a failure.
-        return g_stopRequested != 0 ? 0 : 1;
-    }
-
-    adapter->listen(true);
 
     // Busy-wait instead of sleep_for(): sleeping parks the thread, and the
     // signal is only handled after the scheduler wakes it again. This loop
@@ -419,6 +407,69 @@ int main(int argc, char **argv)
         }
     }
 
-    adapter->close();
+    for (auto &item : adapters) item->close();
     return 0;
+}
+
+#ifdef _WIN32
+namespace {
+SERVICE_STATUS_HANDLE serviceHandle = nullptr;
+SERVICE_STATUS serviceStatus{};
+std::vector<std::string> serviceArguments;
+void reportService(DWORD state, DWORD error = NO_ERROR) {
+    serviceStatus.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
+    serviceStatus.dwCurrentState = state;
+    serviceStatus.dwControlsAccepted = state == SERVICE_RUNNING ? SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN : 0;
+    serviceStatus.dwWin32ExitCode = error;
+    serviceStatus.dwServiceSpecificExitCode = error == ERROR_SERVICE_SPECIFIC_ERROR ? 1 : 0;
+    serviceStatus.dwWaitHint = state == SERVICE_STOP_PENDING ? 30000 : 0;
+    SetServiceStatus(serviceHandle, &serviceStatus);
+}
+DWORD WINAPI serviceControl(DWORD control, DWORD, void *, void *) {
+    if (control == SERVICE_CONTROL_STOP || control == SERVICE_CONTROL_SHUTDOWN) {
+        g_stopRequested = 1;
+        reportService(SERVICE_STOP_PENDING);
+    }
+    return NO_ERROR;
+}
+void WINAPI serviceMain(DWORD, char **) {
+    serviceHandle = RegisterServiceCtrlHandlerExA("GCM4DexRobot", serviceControl, nullptr);
+    if (!serviceHandle) return;
+    reportService(SERVICE_START_PENDING);
+    // A service's initial directory is System32. The installer supplies a
+    // writable, explicit directory before any logger or adapter is created.
+    const char *directory = std::getenv("GCM4DR_SERVICE_DIRECTORY");
+    if (!directory || !SetCurrentDirectoryA(directory)) {
+        reportService(SERVICE_STOPPED, ERROR_PATH_NOT_FOUND); return;
+    }
+    FILE *stream = nullptr;
+    freopen_s(&stream, "service-stdout.log", "a", stdout);
+    freopen_s(&stream, "service-stderr.log", "a", stderr);
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    setvbuf(stderr, nullptr, _IONBF, 0);
+    std::vector<char *> arguments;
+    for (auto &argument : serviceArguments) arguments.push_back(argument.data());
+    reportService(SERVICE_RUNNING);
+    int result = 1;
+    try { result = runGcm(static_cast<int>(arguments.size()), arguments.data()); }
+    catch (const std::exception &error) { std::fprintf(stderr, "Service failed: %s\n", error.what()); }
+    reportService(SERVICE_STOPPED, result == 0 ? NO_ERROR : ERROR_SERVICE_SPECIFIC_ERROR);
+}
+}
+#endif
+
+int main(int argc, char **argv) {
+#ifdef _WIN32
+    if (argc > 1 && std::strcmp(argv[1], "--service") == 0) {
+        serviceArguments.emplace_back(argv[0]);
+        for (int i = 2; i < argc; ++i) serviceArguments.emplace_back(argv[i]);
+        SERVICE_TABLE_ENTRYA table[] = {{const_cast<char *>("GCM4DexRobot"), serviceMain}, {nullptr, nullptr}};
+        if (!StartServiceCtrlDispatcherA(table)) {
+            std::fprintf(stderr, "Cannot connect to Service Control Manager: %lu\n", GetLastError());
+            return 1;
+        }
+        return 0;
+    }
+#endif
+    return runGcm(argc, argv);
 }

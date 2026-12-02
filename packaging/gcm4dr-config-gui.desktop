@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=GCM Configuration Editor
+Comment=Configure DexRobot EtherCAT interfaces and devices
+Exec=gcm4dr-config-gui
+Icon=dexrobot
+Terminal=false
+Categories=Development;Settings;

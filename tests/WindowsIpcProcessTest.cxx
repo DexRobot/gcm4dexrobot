@@ -11,6 +11,7 @@
 #include "GCMServerRWMem.hxx"
 #include "GrcmRegistry.hxx"
 #include "grcm_ipc.h"
+#include "InterfaceIdentity.hxx"
 
 #include <cstring>
 #include <string>
@@ -111,6 +112,30 @@ int main(int argc, char **argv) {
     const bool foeOk = child("foe");
     firmwareWorker.join();
     if (!foeOk || !imageOk) return 18;
+
+    // The same product on two NICs must never attach to the wrong bus.
+    const auto keyA = DexRobot::interfaceGroupKey("test-nic-A", "SameProduct");
+    const auto keyB = DexRobot::interfaceGroupKey("test-nic-B", "SameProduct");
+    GCMServerRWMem busA(keyA, config), busB(keyB, config);
+    if (!busA.open(true) || !busB.open(true)) return 19;
+    const uint8_t valueA = 11, valueB = 22;
+    if (!busA.publishPdo(1, 1, &valueA, 1, nullptr, 0) ||
+        !busB.publishPdo(1, 1, &valueB, 1, nullptr, 0)) return 20;
+    const auto nameA = DexRobot::interfaceGroupName("test-nic-A", "SameProduct");
+    const auto nameB = DexRobot::interfaceGroupName("test-nic-B", "SameProduct");
+    if (!registry.publish(nameA, keyA, busA.segmentSize(), GCMServerRWMem::LAYOUT_VERSION) ||
+        !registry.publish(nameB, keyB, busB.segmentSize(), GCMServerRWMem::LAYOUT_VERSION)) return 21;
+    grcm_client_t *selected = nullptr;
+    if (grcm_client_open_group(&selected, "SameProduct") != GRCM_ERR_INVALID || selected) return 22;
+    if (grcm_client_open_interface_group(&selected, "test-nic-B", "SameProduct") != GRCM_OK) return 23;
+    grcm_pdo_frame selectedFrame{};
+    const bool rightBus = grcm_client_pdo_latest(selected, &selectedFrame) == GRCM_OK && selectedFrame.inputs[0] == valueB;
+    grcm_client_close(selected); selected = nullptr;
+    if (!rightBus) return 24;
+    registry.remove(nameA); busA.close();
+    if (grcm_client_open_group(&selected, "SameProduct") != GRCM_OK) return 25;
+    grcm_client_close(selected);
+    registry.remove(nameB); busB.close();
 
     GCMServerRWMem contender(key, config);
     if (contender.open(true)) return 10;

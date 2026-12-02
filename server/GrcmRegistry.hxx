@@ -17,6 +17,7 @@
 
 #include <cstdint>
 #include <string>
+#include <mutex>
 
 namespace DexRobot
 {
@@ -65,6 +66,7 @@ private:
     void endWrite();
     void recomputeCount();
 
+    std::mutex writeMutex_;
     key_t           key_;
     int             shmId_{ -1 };
     grcm_registry * registry_{ nullptr };

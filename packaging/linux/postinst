@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+ldconfig
+if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+# Deliberately do not start hardware communication at package installation.

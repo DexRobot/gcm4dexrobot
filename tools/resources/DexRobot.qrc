@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/dexrobot">
+    <file alias="icon.png">../../docs/images/DexRobot.png</file>
+  </qresource>
+</RCC>

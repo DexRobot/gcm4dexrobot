@@ -1,0 +1,5 @@
+#!/bin/sh
+if [ "$1" = 0 ] && [ -d /run/systemd/system ]; then
+    systemctl stop gcm4dexrobot.service || true
+    systemctl disable gcm4dexrobot.service || true
+fi

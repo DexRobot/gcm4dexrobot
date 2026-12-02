@@ -303,6 +303,7 @@ if(UNIX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/grcm_shm_info.cxx")
     )
 
     target_include_directories(GRCMShmInfo PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/common
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}/server
     )
@@ -573,7 +574,10 @@ if(WIN32)
     target_compile_definitions(grcm_ipc_client PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
     target_compile_definitions(GCM4DexRobot PRIVATE BUILD_DLL)
     target_compile_definitions(GrcmRegistryTest PRIVATE BUILD_DLL NOMINMAX _CRT_SECURE_NO_WARNINGS)
-    target_link_libraries(GCM4DexRobot PRIVATE iphlpapi)
+    target_link_libraries(GCM4DexRobot PRIVATE iphlpapi advapi32)
+    if(TARGET GCM4DRConfigGui)
+        target_link_libraries(GCM4DRConfigGui PRIVATE advapi32)
+    endif()
 
     add_executable(WindowsIpcProcessTest tests/WindowsIpcProcessTest.cxx
         server/GrcmRegistry.cxx utils/logger.cxx utils/DateTimeUtils.cxx)
@@ -591,4 +595,52 @@ if(TARGET GCM4DRConfigGui AND TARGET GCMCliConsoleGUI)
     set_tests_properties(config_gui_startup console_gui_startup PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=${Qt6_DIR}/../../../plugins/platforms" TIMEOUT 20
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
+if(WIN32)
+    foreach(ipc_target IN ITEMS grcm_ipc_client GrcmIpcTest GrcmRegistryTest WindowsIpcProcessTest)
+        target_link_libraries(${ipc_target} PRIVATE advapi32)
+    endforeach()
+endif()
+
+if(TARGET GCM4DRConfigGui)
+    add_test(NAME system_config_roundtrip COMMAND GCM4DRConfigGui --system-self-test)
+    set_tests_properties(system_config_roundtrip PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=${Qt6_DIR}/../../../plugins/platforms" TIMEOUT 20)
+endif()
+
+# Brand every project executable, including diagnostic/test tools.
+if(WIN32)
+    enable_language(RC)
+    configure_file(packaging/windows/DexRobot.rc.in "${CMAKE_CURRENT_BINARY_DIR}/DexRobot.rc" @ONLY)
+    get_property(gcm_directory_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(gcm_target IN LISTS gcm_directory_targets)
+        get_target_property(gcm_target_type ${gcm_target} TYPE)
+        if(gcm_target_type STREQUAL "EXECUTABLE")
+            target_sources(${gcm_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/DexRobot.rc")
+        endif()
+    endforeach()
+endif()
+foreach(gcm_gui IN ITEMS GCM4DRConfigGui GCMCliConsoleGUI)
+    if(TARGET ${gcm_gui})
+        set_target_properties(${gcm_gui} PROPERTIES AUTORCC ON)
+        target_sources(${gcm_gui} PRIVATE tools/resources/DexRobot.qrc)
+    endif()
+endforeach()
+
+# Linux desktops resolve the application icon through the hicolor theme.
+# Both Qt applications also embed this image for their window/taskbar icon.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    install(FILES packaging/dexrobot-512.png
+        DESTINATION "${GRCM_INSTALL_PREFIX}/share/icons/hicolor/512x512/apps"
+        RENAME dexrobot.png)
+    if(TARGET GCM4DRConfigGui AND TARGET GCMCliConsoleGUI)
+        install(FILES packaging/gcm4dr-config-gui.desktop
+                      packaging/gcm-cli-console-gui.desktop
+            DESTINATION "${GRCM_INSTALL_PREFIX}/share/applications")
+    endif()
+endif()
+
+if(WIN32 AND MSVC AND TARGET GCM4DRConfigGui)
+    target_link_options(GCM4DRConfigGui PRIVATE "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")
 endif()

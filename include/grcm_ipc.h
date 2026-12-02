@@ -252,6 +252,12 @@ grcm_result grcm_client_list_groups(grcm_group_info *groups, size_t capacity,
 grcm_result grcm_client_open_group(grcm_client_t **client,
                                    const char *group_name);
 
+/* Open an exact interface/product pair. The interface is the same NIC name
+ * accepted by the server's -i option, avoiding ambiguity across buses. */
+grcm_result grcm_client_open_interface_group(grcm_client_t **client,
+                                             const char *interface_name,
+                                             const char *product_name);
+
 void        grcm_client_close(grcm_client_t *client);
 
 /*

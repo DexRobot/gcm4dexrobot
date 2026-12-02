@@ -13,6 +13,7 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QIcon>
 #include <QTimer>
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -912,7 +913,7 @@ private:
             "Queues: pdo %6, pdo out %7, sdo %8, sdo resp %9\n"
             "FoE: %10 (max %11 B)\n"
             "EC slaves in group: %12")
-            .arg(QString::fromStdString(descriptor.group_name()))
+            .arg(QString::fromStdString(descriptor.group_name()) + " on " + QString::fromStdString(descriptor.interface_name()))
             .arg(descriptor.abi_version())
             .arg(descriptor.data_layout_version())
             .arg(config.pdo_input_bytes())
@@ -2131,6 +2132,7 @@ private:
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    app.setWindowIcon(QIcon(":/dexrobot/icon.png"));
     app.setApplicationName("GCM CLI Console");
 
     CliConsoleWindow window;

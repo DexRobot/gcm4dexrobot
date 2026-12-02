@@ -450,7 +450,7 @@ slave1          = ...
 | Component | Role |
 |---|---|
 | `IConnAdapter` | abstract adapter lifecycle (`start`, `close`, `listen`, `isListening`), state, bounded error deque, shared logger plumbing; factory `createInstance()` |
-| `ConnInterfaceContainer` | enumerates SOEM adapters, local `InterfaceProbe` (exists/link/loopback/wireless/raw socket), selects first usable interface |
+| `ConnInterfaceContainer` | enumerates SOEM adapters, local `InterfaceProbe` (exists/link/loopback/wireless/raw socket), uses configured interfaces (legacy fallback: first usable) |
 | `InterfaceProbe` | capability result; `usable()` / `pluggedIn()` |
 | `ECAdapter` | the only current concrete adapter (`AdapterType::EtherCAT`) |
 
@@ -464,7 +464,7 @@ Responsibilities:
 
 1. parse `-i/--interface`, `-t/--test`, `--ipc-config`, `-h/--help`;
 2. ensure `CAP_NET_RAW`/`CAP_NET_ADMIN` (or root), re-exec after `setcap`;
-3. probe/select an interface (or auto-select the first usable);
+3. read `[global] interfaces` (or explicit `-i`) and create an adapter per NIC;
 4. create the adapter, pass `--ipc-config`, install the signal stop flag;
 5. `start()` (returns after supervisor launch), `listen(true)`;
 6. busy-wait for SIGINT/SIGTERM, print `Running......` every 2 s;
@@ -723,3 +723,63 @@ the shared level and requires a successfully opened logger.
 Check processes and `ipcs -m` in the host namespace when debugging discovery;
 an isolated sandbox may show neither the actual server nor its segments. Do
 not remove a registry merely because it is invisible from another namespace.
+
+## Windows builds and native clients
+
+Use Visual Studio 2022 C++ x64 tools, CMake >=3.28, vcpkg Protobuf and an optional
+Qt Widgets MSVC x64 kit. From the repository root:
+
+```powershell
+cmake -S . -B build/windows -G "Visual Studio 17 2022" -A x64 `
+  -DCMAKE_TOOLCHAIN_FILE=C:/path/to/vcpkg/scripts/buildsystems/vcpkg.cmake `
+  -DCMAKE_PREFIX_PATH=C:/path/to/Qt/msvc2022_64 -DGCM4DR_BUILD_GUI_TOOLS=ON
+cmake --build build/windows --config Release --parallel
+ctest --test-dir build/windows -C Release --output-on-failure
+```
+
+Outputs are in `build/windows/bin/Release`. CMake finds `protoc` through vcpkg;
+Qt deployment copies runtime libraries/plugins when `windeployqt` is available.
+Npcap is an external runtime dependency and is never packaged with GCM.
+Stop active servers before running tests that use the production registry.
+
+## Multiple interfaces and client discovery
+
+Without `-i`, the master reads the comma-separated `[global] interfaces` list.
+Every interface/product pair has an independent shared-memory segment. Enumerate
+qualified registry names using `grcm_client_list_groups()`, or open an exact pair:
+
+```cpp
+grcm_client_t *client = nullptr;
+auto result = grcm_client_open_interface_group(&client, "eth0", "DexHand021Pro");
+if (result == GRCM_OK) {
+    // Read/write through the public client API.
+    grcm_client_close(client);
+}
+```
+
+Use the full Windows NIC identifier on Windows. Product-only opens succeed only
+when unambiguous; `grcm_client_open()` falls back to the first published group
+when the legacy fixed-key segment is absent. Protobuf descriptors expose the full
+`interface_name`. The registry supports 16 active device groups across all NICs.
+
+Windows services publish global mappings so desktop clients can attach across
+sessions. Console mappings are local to their session. Native private layouts
+are platform-specific: build clients against the matching native library.
+Authenticated local users have service IPC access. Retained client mappings can
+prevent recreation on restart; close those clients before restarting the server.
+
+FoE convenience writes use Linux memfd paths or Windows temporary local files.
+Low-level Windows FoE sources use absolute drive paths and
+`GRCM_FOE_SOURCE_FILE`. Retain asynchronous source files until DONE/FAILED;
+client timeout does not abort the device transfer.
+
+For a read-only powered-hardware SDO/mapping check on Windows:
+
+```powershell
+python scripts/check-sdo.py --group DexHand021Pro
+```
+
+Use a qualified group name when multiple interfaces publish the same product.
+Device transfer success requires response status 1, not just IPC result GRCM_OK.
+Measure PDO cycle timing and WKC under representative load separately; desktop
+OS scheduling and packet capture do not guarantee a hard real-time cycle.

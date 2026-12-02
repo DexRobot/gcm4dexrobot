@@ -88,4 +88,7 @@ message SegmentDescriptor {
     // client-created mmap (memfd or file), not through this segment.
     bool   foe_supported             = 18;
     uint32 foe_max_image_bytes       = 19;
+
+    // Exact NIC identifier accepted by -i; segment keys include this identity.
+    string interface_name            = 20;
 }

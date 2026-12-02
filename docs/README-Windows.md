@@ -1,0 +1,65 @@
+# GCM4DexRobot for Windows
+
+Install the x64 Microsoft Visual C++ runtime and install Npcap separately from
+its official distribution. GCM does not include Npcap installers, drivers,
+runtime DLLs or SDK payloads.
+
+Run `setup.exe` as administrator. **Add GCM4DexRobot as service** is checked
+by default; uncheck it for application-only installation. Select one or more dedicated physical Ethernet adapters from the checklist.
+Setup always replaces `[global] interfaces` with these destination-machine
+selections, including during upgrades; unrelated settings are retained.
+Setup registers automatic startup but does not start hardware communication.
+
+Programs install to `%ProgramFiles%\DexRobot\GCM4DexRobot`. Configuration and
+service logs are under `%ProgramData%\DexRobot\GCM`. Existing configuration is
+preserved on reinstall/uninstall.
+
+Open **GCM Configuration Editor** from the Start menu. Review the inventory,
+strict identity validation and the System interface list before starting the
+master. The editor requests administrator privileges through UAC. Its service group
+shows current state, PID, account and command, and provides Start/Stop.
+System inspection requires stopping any existing GCM server/service;
+the editor owns and cleans up its temporary inspection process. **Save** on the
+System page writes `[global] interfaces`; restart the service to apply changes.
+
+Start/stop `GCM4DexRobot` using Windows Services or elevated PowerShell:
+
+```powershell
+Start-Service GCM4DexRobot
+Get-Service GCM4DexRobot
+Stop-Service GCM4DexRobot
+```
+
+Start **GCM Client Console** to discover active interface/device groups. SDO
+and PDO tools can affect hardware; review values before issuing commands.
+
+For console use, stop the service first and supply the installed config:
+
+```powershell
+.\GCM4DexRobot.exe --ipc-config "$env:ProgramData\DexRobot\GCM\config\gcm4dr.windows.ini"
+```
+
+Use `-i '\Device\NPF_{GUID}'` to override the saved interface list. Qt runtime
+DLLs and `platforms/qwindows.dll` must remain beside the GUI applications.
+Npcap DLLs must not be copied into this directory or redistributed with GCM.
+
+Service stderr/stdout logs are `service-stderr.log` and `service-stdout.log`
+under the ProgramData directory. Application logs are in its `log` subdirectory.
+Close connected clients before restarting a server whose mappings they retain.
+Service IPC permits authenticated local users to read data and submit commands.
+
+Use Windows Installed Apps to uninstall; configuration is retained. The current
+installer is unsigned. See `LICENSE.md` and `third-party-notices` in the install
+directory. See [development tutorials](development-tutorials.md) for building
+from source and [release workflow](releasing-workflow.md) for packaging.
+
+The GUI reads the installed INI automatically. **Edit** beside `device_config`
+opens its inventory; **Apply to GCM** copies the inventory path back to the
+master configuration, which must then be saved. Configuration files are writable
+by local Users; service IPC allows authenticated local users to submit commands.
+
+For diagnostics, list physical NICs with `GCM4DexRobot.exe --list-interfaces`.
+`-t -i '\Device\NPF_{GUID}'` checks local link and capture access without sending
+EtherCAT frames; it does not establish that an EtherCAT slave is present.
+Service RUNNING means the host is running, not that all device groups reached OP.
+Close clients retaining shared memory before restarting the master.

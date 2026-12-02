@@ -11,6 +11,7 @@
 #include "ECAdapter.hxx"
 #include "GCMServerRWMem.hxx"
 #include "IniConfig.hxx"
+#include "InterfaceIdentity.hxx"
 #include "cpu_utils.hxx"
 #include "gcm_ipc.pb.h"
 
@@ -47,9 +48,9 @@ constexpr const char *DEFAULT_IPC_CONFIG_PATH = "/etc/dexrobot/gcm4dr.ini";
 constexpr const char *DEFAULT_DEVICE_CONFIG_PATH = "/etc/dexrobot/devices.ini";
 #endif
 
-// SOEM exposes one FOEhook per context and the hook receives no user pointer,
-// so keep the owning adapter in a file-scope slot while the bus is open.
-ECAdapter *g_foeAdapter = nullptr;
+// SOEM's FoE hook runs synchronously on the transfer worker and has no user
+// pointer. A thread-local owner keeps concurrent interfaces independent.
+thread_local ECAdapter *g_foeAdapter = nullptr;
 
 // Per-mailbox response budget for FoE. A flash write can take longer than a
 // normal SDO; the client's overall wait is separate.
@@ -168,30 +169,6 @@ bool loadConfigIni(const std::string &explicitPath, IniConfig &ini,
     }
 
     return true;
-}
-
-// Deterministic System V key for a non-primary device-group segment.
-uint32_t grcmGroupKey(const std::string &name)
-{
-    uint32_t hash = 2166136261u;
-    const std::string text = "GRCM:group:" + name;
-
-    for (const unsigned char c : text)
-    {
-        hash ^= c;
-        hash *= 16777619u;
-    }
-
-    hash &= 0x7fffffffu;
-
-    if (hash == 0
-        || hash == static_cast<uint32_t>(GRCM_IPC_KEY)
-        || hash == static_cast<uint32_t>(GRCM_REGISTRY_KEY))
-    {
-        hash ^= 0x5A5A5A5Au;
-    }
-
-    return hash;
 }
 
 const DeviceSlaveSpec *findManifestSpec(const DeviceManifest &manifest,
@@ -359,7 +336,7 @@ void ECAdapter::teardownGroups()
         stopGroupSdo(*group);
 
         if (registry != nullptr)
-            registry->remove(group->name);
+            registry->remove(interfaceGroupName(interface_name, group->name));
 
         if (group->rwMem != nullptr)
         {
@@ -697,9 +674,7 @@ bool ECAdapter::buildGroups(std::string &error)
     for (auto &group : built)
     {
         group->primary = group->name == primaryName;
-        group->key = group->primary
-                         ? static_cast<uint32_t>(GRCM_IPC_KEY)
-                         : grcmGroupKey(group->name);
+        group->key = interfaceGroupKey(interface_name, group->name);
 
         if (std::find(usedKeys.begin(), usedKeys.end(), group->key)
             != usedKeys.end())
@@ -779,6 +754,7 @@ bool ECAdapter::createGroupIpc(GroupRuntime &group, std::string &error)
     descriptor.set_key(description.key);
     descriptor.set_segment_size(description.segmentSize);
     descriptor.set_group_name(group.name);
+    descriptor.set_interface_name(interface_name);
     descriptor.set_foe_supported(description.foeSupported);
     descriptor.set_foe_max_image_bytes(description.foeMaxImageBytes);
 
@@ -977,7 +953,7 @@ bool ECAdapter::activateGroups(std::string &error)
     {
         const auto description = group->rwMem->describe();
         if (registry == nullptr
-            || !registry->publish(group->name, group->key,
+            || !registry->publish(interfaceGroupName(interface_name, group->name), group->key,
                                   group->rwMem->segmentSize(),
                                   description.layoutVersion))
         {
@@ -1148,7 +1124,7 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
         else
         {
             if (registry != nullptr)
-                registry->remove(old.name);
+                registry->remove(interfaceGroupName(interface_name, old.name));
 
             if (old.rwMem != nullptr)
             {
@@ -1164,7 +1140,7 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
     for (auto &old : oldGroups)
     {
         if (registry != nullptr)
-            registry->remove(old->name);
+            registry->remove(interfaceGroupName(interface_name, old->name));
 
         if (old->rwMem != nullptr)
         {
@@ -1192,7 +1168,7 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
         {
             const auto description = group.rwMem->describe();
             if (registry == nullptr
-                || !registry->publish(group.name, group.key,
+                || !registry->publish(interfaceGroupName(interface_name, group.name), group.key,
                                       group.rwMem->segmentSize(),
                                       description.layoutVersion))
             {
@@ -1843,6 +1819,7 @@ bool ECAdapter::processFoeRequest(GroupRuntime &group,
 
     (void)rw->publishFoeProgress(sequence, 0, 0);
 
+    g_foeAdapter = this;
     const int rc = ecx_FOEwrite(
         &bus.ctx, request.slave, const_cast<char *>(filename.c_str()),
         request.password, static_cast<int>(request.data_length),
@@ -2219,7 +2196,6 @@ bool ECAdapter::start()
         teardownBus();
         if (registry != nullptr)
         {
-            registry->close();
             registry.reset();
         }
 
@@ -2283,8 +2259,17 @@ bool ECAdapter::start()
                    + " stale IPC segment(s)");
     }
 
-    registry = std::make_unique<GrcmRegistry>(static_cast<key_t>(GRCM_REGISTRY_KEY), sharedLogger());
-    if (!registry->open(true))
+    // All interfaces hosted by this process share discovery, never ownership
+    // of an interface's data segment. Only the final adapter releases registry.
+    static std::mutex registryMutex;
+    static std::weak_ptr<GrcmRegistry> processRegistry;
+    std::lock_guard registryGuard(registryMutex);
+    registry = processRegistry.lock();
+    if (!registry) {
+        auto created = std::make_shared<GrcmRegistry>(static_cast<key_t>(GRCM_REGISTRY_KEY), sharedLogger());
+        if (created->open(true)) { registry = created; processRegistry = created; }
+    }
+    if (!registry)
     {
         return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Environment,
                     ConnectStage::Init,
@@ -2663,7 +2648,6 @@ bool ECAdapter::close()
 
     if (registry != nullptr)
     {
-        registry->close();
         registry.reset();
     }
 

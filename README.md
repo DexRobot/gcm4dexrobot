@@ -2,8 +2,13 @@
 
 General standalone EtherCAT master for DexRobot.
 
-For the Windows console build, dependencies, IPC scope and hardware validation,
-see [Windows instructions](docs/windows.md).
+See the [release workflow](docs/releasing-workflow.md) for Windows/Linux
+deliverables and `.deb`/`.rpm` packaging, and [Windows installation](docs/README-Windows.md).
+
+For Windows installation and service management, see
+[Windows instructions](docs/README-Windows.md). The configuration editor's
+System tab selects service interfaces and provides temporary identity/CoE
+inspection on Windows and Linux. Device groups are isolated per interface.
 
 ## Architecture
 
@@ -119,7 +124,7 @@ many groups. See `docs/supervisor-and-groups.md`.
 
 | Option | Description |
 | --- | --- |
-| `-i`, `--interface <name>` | Network interface to use, e.g. `eth0`. If omitted, the first usable interface is selected automatically |
+| `-i`, `--interface <name>` | Network interface to use, e.g. `eth0`. Overrides `[global] interfaces`; if omitted, the configured list is used |
 | `-t`, `--test` | Check whether the interface can run an EtherCAT master, then exit |
 | `--ipc-config <file>` | IPC sizing INI (default `/etc/dexrobot/gcm4dr.ini`; required — startup fails if the file is missing) |
 | `-h`, `--help` | Show usage |
@@ -242,8 +247,8 @@ example.
 
 The unit is generated from `packaging/gcm4dexrobot.service.in`, with
 `ExecStart` pointing at the configured install prefix and the interface passed
-through `GCM4DEXROBOT_ARGS` (empty by default, so the first usable interface
-is auto-selected). Pin one per host with:
+through `GCM4DEXROBOT_ARGS` (empty by default, so `[global] interfaces`
+is used). Pin one per host with:
 
 ```bash
 sudo systemctl edit gcm4dexrobot.service
@@ -278,3 +283,46 @@ ID, requested size, PID/effective UID and errno, plus live-owner conflicts and
 stale-registry reclamation. Ensure the process working directory's `log/` is
 writable. When diagnosing missing processes or segments, inspect the host IPC
 namespace: a sandbox/container can hide an otherwise running GCM instance.
+
+## Configure interfaces and device inventory
+
+In **System**, select a physical Ethernet adapter. Its exact `-i` identifier is
+shown under **[EtherCAT Interface Identifier]**. With no other master running,
+the editor starts a temporary PRE_OP inspector and displays SII identity and
+active CoE PDO maps. No output PDO commands or application SDO writes are sent.
+Vendor ESI XML loading remains disabled. Changing interfaces or exiting releases
+the temporary instance. Inspection changes bus state: stop an active master first.
+
+The **GCM system service[Running/Stopped]** group displays service details and
+provides Start/Stop. If a service is already running, the inspection prompt's
+**Stop** button requests its shutdown; **Cancel** leaves inspection controls
+disabled. Stop separate console instances in their own console. Windows requests
+administrator privileges; Linux service control requires system authorization,
+and inspection requires raw-socket privileges.
+
+**Add to GCM Service** adds the selected identifier to the service list. **Save**
+writes the comma-separated list as the first `[global]` key and synchronizes the
+INI tab. **Remove** immediately saves the shortened list and restores the item
+if saving fails. Restart the service after changing interfaces:
+
+```ini
+[global]
+interfaces = eth0, eth1
+strict_slave_mode = 1
+device_config = /etc/dexrobot/devices.ini
+```
+
+Windows uses `\Device\NPF_{GUID}` identifiers instead of Linux interface names.
+An explicit `-i` overrides the list. A present but empty `interfaces` key prevents
+startup; legacy configuration without the key retains automatic selection.
+
+In the master INI tab, **Edit** beside `device_config` opens that inventory in
+**devices.ini**. **Apply to GCM** on the inventory tab copies its absolute file
+path back to `device_config`; save the master INI to persist it. Unsaved master
+configuration changes trigger Save/Discard/Cancel when closing the editor.
+The Windows tab is named **gcm4dr.windows.ini**. Default file discovery checks
+installed configuration first, then configuration relative to the executable.
+
+Clients enumerate `product@HASH` groups through the registry. The descriptor
+includes `interface_name`; use the matching native client library on each OS.
+See the development tutorials for interface-specific attachment.

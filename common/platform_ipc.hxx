@@ -21,6 +21,8 @@
 #endif
 #include <windows.h>
 #include <process.h>
+#include <sddl.h>
+#include <cstdlib>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -52,15 +54,26 @@ inline int pthread_mutexattr_setpshared(int *, int) { return 0; }
 inline int pthread_mutexattr_setrobust(int *, int) { return 0; }
 inline int pthread_mutexattr_setprotocol(int *, int) { return 0; }
 namespace grcm_win {
+inline SECURITY_ATTRIBUTES *objectSecurity() {
+    static SECURITY_DESCRIPTOR *descriptor = [] {
+        SECURITY_DESCRIPTOR *value = nullptr;
+        ConvertStringSecurityDescriptorToSecurityDescriptorA(
+            "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;AU)", SDDL_REVISION_1,
+            reinterpret_cast<PSECURITY_DESCRIPTOR *>(&value), nullptr);
+        return value;
+    }();
+    static SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
+    return descriptor ? &attributes : nullptr;
+}
 inline std::mutex mutex;
 inline std::map<std::string, HANDLE> locks;
 inline std::string mutexName(const pthread_mutex_t *m) {
-    return "Local\\DexRobot.Mutex." + std::to_string(m->id[0]) + "." + std::to_string(m->id[1]);
+    return "Global\\DexRobot.Mutex." + std::to_string(m->id[0]) + "." + std::to_string(m->id[1]);
 }
 inline HANDLE mutexHandle(const pthread_mutex_t *m) {
     std::lock_guard guard(mutex);
     auto &h = locks[mutexName(m)];
-    if (!h) h = CreateMutexA(nullptr, FALSE, mutexName(m).c_str());
+    if (!h) h = CreateMutexA(objectSecurity(), FALSE, mutexName(m).c_str());
     return h;
 }
 }
@@ -107,11 +120,18 @@ inline std::string segmentName(key_t key) { return "Local\\DexRobot.Shm." + std:
 }
 inline int shmget(key_t key, size_t size, int flags) {
     std::lock_guard guard(grcm_win::mutex);
-    const auto name = grcm_win::segmentName(key);
+    auto name = grcm_win::segmentName(key);
+    const char *scope = std::getenv("GCM4DR_SERVICE_IPC");
+    if (scope && std::string(scope) == "1") name.replace(0, 5, "Global");
+    else if (!(flags & IPC_CREAT)) {
+        auto globalName = name; globalName.replace(0, 5, "Global");
+        HANDLE global = OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, globalName.c_str());
+        if (global) { CloseHandle(global); name = globalName; }
+    }
     HANDLE h;
     if (flags & IPC_CREAT) {
         const uint64_t total = size + 64;
-        h = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, DWORD(total >> 32), DWORD(total), name.c_str());
+        h = CreateFileMappingA(INVALID_HANDLE_VALUE, grcm_win::objectSecurity(), PAGE_READWRITE, DWORD(total >> 32), DWORD(total), name.c_str());
         const DWORD error = GetLastError();
         if (h && error == ERROR_ALREADY_EXISTS && (flags & IPC_EXCL)) { CloseHandle(h); errno=EEXIST; return -1; }
         if (h && error != ERROR_ALREADY_EXISTS) {

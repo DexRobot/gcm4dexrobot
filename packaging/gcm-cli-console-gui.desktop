@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=GCM Client Console
+Comment=Inspect DexRobot EtherCAT PDO and CoE data
+Exec=gcm-cli-console-gui
+Icon=dexrobot
+Terminal=false
+Categories=Development;

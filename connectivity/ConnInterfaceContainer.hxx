@@ -31,6 +31,7 @@ struct InterfaceProbe
     // then inferred from names, and link state and raw-socket access are left
     // for SOEM to validate in ecx_init().
     bool detailed = false;
+    bool physicalEthernet = false;
 
     InterfaceProbe() = default;
     InterfaceProbe(const bool exist,
@@ -50,6 +51,8 @@ struct InterfaceProbe
         this->wireless  = rhs.wireless;
         this->rawSocket = rhs.rawSocket;
         this->detailed  = rhs.detailed;
+        this->physicalEthernet = rhs.physicalEthernet;
+        this->plugged = rhs.plugged;
     }
 
     [[nodiscard]] bool usable() const

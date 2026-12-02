@@ -247,6 +247,7 @@ bool GrcmRegistry::publish(const std::string &name, const uint32_t groupKey,
                            const uint64_t segmentSize,
                            const uint32_t layoutVersion)
 {
+    std::lock_guard guard(writeMutex_);
     if (registry_ == nullptr || name.empty()
         || name.size() >= GRCM_MAX_GROUP_NAME)
     {
@@ -300,6 +301,7 @@ bool GrcmRegistry::publish(const std::string &name, const uint32_t groupKey,
 
 bool GrcmRegistry::remove(const std::string &name)
 {
+    std::lock_guard guard(writeMutex_);
     if (registry_ == nullptr)
         return false;
 
@@ -317,6 +319,7 @@ bool GrcmRegistry::remove(const std::string &name)
 
 void GrcmRegistry::clear()
 {
+    std::lock_guard guard(writeMutex_);
     if (registry_ == nullptr)
         return;
 

@@ -11,8 +11,6 @@
 #include <cstring>
 #include <algorithm>
 #include <cctype>
-#include <algorithm>
-#include <cctype>
 #include <soem/soem.h>
 
 #if defined(__linux__)
@@ -29,6 +27,7 @@
 #ifdef _WIN32
 #include <iphlpapi.h>
 #include <ipifcons.h>
+#include <netioapi.h>
 #include <vector>
 #endif
 
@@ -136,6 +135,7 @@ InterfaceProbe ConnInterfaceContainer::testInterface(const std::string &ifname, 
 
     const std::string wirelessPath = "/sys/class/net/" + ifname + "/wireless";
     probe.wireless = ::access(wirelessPath.c_str(), F_OK) == 0;
+    probe.physicalEthernet = !probe.wireless && ::access(("/sys/class/net/" + ifname + "/device").c_str(), F_OK) == 0;
 
     // EtherCAT needs a raw packet socket, so this also checks for root or
     // CAP_NET_RAW the same way SOEM will when it opens the interface.
@@ -198,6 +198,9 @@ InterfaceProbe ConnInterfaceContainer::testInterface(const std::string &ifname, 
     if (rc == NO_ERROR && probe.exists) {
         for (auto *entry = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data()); entry; entry=entry->Next) {
             if (!containsNoCase(ifname, entry->AdapterName)) continue;
+            MIB_IF_ROW2 row{}; row.InterfaceIndex = entry->IfIndex;
+            probe.physicalEthernet = entry->IfType == IF_TYPE_ETHERNET_CSMACD
+                && GetIfEntry2(&row) == NO_ERROR && row.InterfaceAndOperStatusFlags.HardwareInterface;
             probe.detailed = true;
             probe.linkUp = entry->OperStatus == IfOperStatusUp;
             probe.plugged = probe.linkUp;

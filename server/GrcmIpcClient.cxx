@@ -13,6 +13,7 @@
 // that bridges the public ABI to the internal GCMServerRWMem class.
 
 #include "grcm_ipc.h"
+#include "InterfaceIdentity.hxx"
 
 #include "GCMServerRWMem.hxx"
 #include "GrcmEsiExport.hxx"
@@ -287,6 +288,12 @@ grcm_result grcm_client_open(grcm_client_t **client)
     if (!handle->shm->open(false))
     {
         delete handle;
+        // New servers namespace every segment by interface/product. Preserve
+        // legacy open() by selecting the first published group.
+        grcm_group_info groups[GRCM_MAX_GROUPS]{};
+        size_t count = 0;
+        if (grcm_client_list_groups(groups, GRCM_MAX_GROUPS, &count) == GRCM_OK && count)
+            return grcm_client_open_group(client, groups[0].name);
         return GRCM_ERR_ATTACH;
     }
 
@@ -341,11 +348,19 @@ grcm_result grcm_client_open_group(grcm_client_t **client,
     if (listed != GRCM_OK)
         return listed;
 
+    // Product-only names remain usable if exactly one interface publishes it.
+    const std::string prefix = std::string(group_name) + "@";
+    size_t matching = count;
+    for (size_t i = 0; i < count; ++i) {
+        if (std::strcmp(entries[i].name, group_name) == 0) { matching = i; break; }
+        if (std::string(entries[i].name).starts_with(prefix)) {
+            if (matching != count) return GRCM_ERR_INVALID;
+            matching = i;
+        }
+    }
     for (size_t i = 0; i < count; ++i)
     {
-        if (entries[i].state != GRCM_GROUP_ACTIVE
-            || std::strncmp(entries[i].name, group_name,
-                            GRCM_MAX_GROUP_NAME) != 0)
+        if (entries[i].state != GRCM_GROUP_ACTIVE || i != matching)
         {
             continue;
         }
@@ -368,6 +383,15 @@ grcm_result grcm_client_open_group(grcm_client_t **client,
     }
 
     return GRCM_ERR_NOT_READY;
+}
+
+grcm_result grcm_client_open_interface_group(grcm_client_t **client,
+                                             const char *interface_name,
+                                             const char *product_name) {
+    if (!client || !interface_name || !*interface_name || !product_name || !*product_name)
+        return GRCM_ERR_INVALID;
+    const auto group = DexRobot::interfaceGroupName(interface_name, product_name);
+    return grcm_client_open_group(client, group.c_str());
 }
 
 void grcm_client_close(grcm_client_t *client)

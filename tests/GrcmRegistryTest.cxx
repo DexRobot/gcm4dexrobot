@@ -9,12 +9,14 @@
 **/
 
 #include "GrcmRegistry.hxx"
+#include "InterfaceIdentity.hxx"
 
 #include "platform_ipc.hxx"
 
 
 #include <cstdio>
 #include <cstring>
+#include <thread>
 #include <string>
 
 namespace
@@ -114,6 +116,24 @@ int main()
     registry.clear();
     check(view->header.count == 0, "clear removes all groups");
 
+    const auto nameA = DexRobot::interfaceGroupName("eth0", "DexHand021Pro");
+    const auto nameB = DexRobot::interfaceGroupName("eth1", "DexHand021Pro");
+    const auto keyA = DexRobot::interfaceGroupKey("eth0", "DexHand021Pro");
+    const auto keyB = DexRobot::interfaceGroupKey("eth1", "DexHand021Pro");
+    check(keyA != keyB && nameA != nameB, "same product is isolated per interface");
+    check(keyA == DexRobot::interfaceGroupKey("eth0", "DexHand021Pro"), "interface keys are stable");
+    check(registry.publish(nameA, keyA, 4096, 6) && registry.publish(nameB, keyB, 4096, 6),
+          "publish identical products on two interfaces");
+    check(view->header.count == 2 && find(view, nameA.c_str()) && find(view, nameB.c_str()),
+          "both interface groups discoverable");
+    std::thread writerA([&] { for (int i = 0; i < 100; ++i) registry.publish(nameA, keyA, 4096, 6); });
+    std::thread writerB([&] { for (int i = 0; i < 100; ++i) registry.publish(nameB, keyB, 4096, 6); });
+    writerA.join(); writerB.join();
+    check(view->header.count == 2 && find(view, nameA.c_str())->generation == 101
+          && find(view, nameB.c_str())->generation == 101, "concurrent interface publication preserves both groups");
+    check(registry.remove(nameA) && find(view, nameB.c_str()) && view->header.count == 1,
+          "removing one interface preserves the other");
+    registry.clear();
     ::shmdt(view);
     registry.close();
     check(::shmget(key, 0, 0) < 0, "registry segment removed on close");
