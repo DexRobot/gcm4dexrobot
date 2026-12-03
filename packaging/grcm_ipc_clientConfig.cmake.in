@@ -1,0 +1,12 @@
+@PACKAGE_INIT@
+if(NOT TARGET grcm_ipc_client::grcm_ipc_client)
+    add_library(grcm_ipc_client::grcm_ipc_client SHARED IMPORTED)
+    set_target_properties(grcm_ipc_client::grcm_ipc_client PROPERTIES
+        IMPORTED_LOCATION "${PACKAGE_PREFIX_DIR}/@GRCM_CLIENT_RUNTIME@"
+        INTERFACE_INCLUDE_DIRECTORIES "${PACKAGE_PREFIX_DIR}/include/dexrobot")
+    if(WIN32)
+        set_target_properties(grcm_ipc_client::grcm_ipc_client PROPERTIES
+            IMPORTED_IMPLIB "${PACKAGE_PREFIX_DIR}/lib/dexrobot/grcm_ipc_client.lib")
+    endif()
+endif()
+check_required_components(grcm_ipc_client)

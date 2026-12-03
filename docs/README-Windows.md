@@ -1,5 +1,22 @@
 # GCM4DexRobot for Windows
 
+## Developing client applications
+
+Setup installs `include/grcm_ipc.h`, `lib/grcm_ipc_client.lib`,
+`share/grcm_ipc_client/gcm_ipc.proto`, and a CMake package under
+`lib/cmake/grcm_ipc_client`. Configure your project with
+`-DCMAKE_PREFIX_PATH="C:/Program Files/DexRobot/GCM4DexRobot"`, then use:
+
+```cmake
+find_package(grcm_ipc_client CONFIG REQUIRED)
+target_link_libraries(my_client PRIVATE grcm_ipc_client::grcm_ipc_client)
+```
+
+Alternatively set `grcm_ipc_client_DIR` to the installed package directory.
+The target supplies the include directory and import library automatically.
+Keep the installed application directory on PATH when running your client,
+or deploy the matching `grcm_ipc_client.dll` beside your executable.
+
 Install the x64 Microsoft Visual C++ runtime and install Npcap separately from
 its official distribution. GCM does not include Npcap installers, drivers,
 runtime DLLs or SDK payloads.

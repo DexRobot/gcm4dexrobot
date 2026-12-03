@@ -5,6 +5,9 @@
 #ifndef PayloadDir
   #define PayloadDir "..\..\build\installer\bin\Release"
 #endif
+#ifndef ClientImportLib
+  #define ClientImportLib "..\..\build\installer\Release\grcm_ipc_client.lib"
+#endif
 [Setup]
 AppId={{A21473A1-5DF0-47B2-8D92-C40AD070DD98}
 AppName=GCM4DexRobot
@@ -31,7 +34,15 @@ Name: "{commonappdata}\DexRobot\GCM\config"; Permissions: users-modify
 [Tasks]
 Name: service; Description: "Add GCM4DexRobot as service"
 
+[Registry]
+Root: HKLM64; Subkey: "Software\Kitware\CMake\Packages\grcm_ipc_client"; ValueType: string; ValueName: "GCM4DexRobot"; ValueData: "{app}\lib\cmake\grcm_ipc_client"; Flags: uninsdeletevalue uninsdeletekeyifempty
+
 [Files]
+Source: "{#ClientImportLib}"; DestDir: "{app}\lib"; Flags: ignoreversion
+Source: "..\..\include\grcm_ipc.h"; DestDir: "{app}\include"; Flags: ignoreversion
+Source: "..\..\proto\gcm_ipc.proto"; DestDir: "{app}\share\grcm_ipc_client"; Flags: ignoreversion
+Source: "grcm_ipc_clientConfig.cmake"; DestDir: "{app}\lib\cmake\grcm_ipc_client"; Flags: ignoreversion
+Source: "grcm_ipc_clientTargets.cmake"; DestDir: "{app}\lib\cmake\grcm_ipc_client"; Flags: ignoreversion
 Source: "list-interfaces.ps1"; Flags: dontcopy
 Source: "{#PayloadDir}\*.exe"; DestDir: "{app}"; Excludes: "*Test.exe"; Flags: ignoreversion
 Source: "{#PayloadDir}\*.dll"; DestDir: "{app}"; Excludes: "wpcap.dll,Packet.dll,npcap*.dll"; Flags: ignoreversion

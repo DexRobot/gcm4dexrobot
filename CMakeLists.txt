@@ -247,6 +247,24 @@ if(GCM4DexRobot_SOURCES)
             ARCHIVE DESTINATION "${GRCM_INSTALL_LIBDIR}"
             RUNTIME DESTINATION "${GRCM_INSTALL_BINDIR}"
         )
+        include(CMakePackageConfigHelpers)
+        if(WIN32)
+            set(GRCM_CLIENT_RUNTIME "bin/grcm_ipc_client.dll")
+        else()
+            set(GRCM_CLIENT_RUNTIME "lib/dexrobot/libgrcm_ipc_client${CMAKE_SHARED_LIBRARY_SUFFIX}")
+        endif()
+        configure_package_config_file(
+            packaging/grcm_ipc_clientConfig.cmake.in
+            "${CMAKE_CURRENT_BINARY_DIR}/grcm_ipc_clientConfig.cmake"
+            INSTALL_DESTINATION lib/cmake/grcm_ipc_client
+            INSTALL_PREFIX "${GRCM_INSTALL_PREFIX}")
+        write_basic_package_version_file(
+            "${CMAKE_CURRENT_BINARY_DIR}/grcm_ipc_clientConfigVersion.cmake"
+            VERSION "${PROJECT_VERSION}" COMPATIBILITY SameMajorVersion)
+        install(FILES
+            "${CMAKE_CURRENT_BINARY_DIR}/grcm_ipc_clientConfig.cmake"
+            "${CMAKE_CURRENT_BINARY_DIR}/grcm_ipc_clientConfigVersion.cmake"
+            DESTINATION "${GRCM_INSTALL_PREFIX}/lib/cmake/grcm_ipc_client")
     endif()
 
     configure_file(
