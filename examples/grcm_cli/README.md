@@ -73,3 +73,14 @@ one controller per slave. This sample does not perform FoE transfers.
 
 Run in the same host IPC namespace as GCM with access to the installed library.
 A sandbox/container may hide both the server and its System V segments.
+
+## License
+
+The DexRobot-authored Python and Java example files, including their build and
+requirements files, are licensed under [Apache-2.0](../../LICENSES/Apache-2.0.txt).
+You may copy, modify, and incorporate them into proprietary applications,
+subject to Apache-2.0 notice and redistribution requirements and the licenses
+of dependencies such as JNA and Protobuf. Include the Apache license when
+redistributing these examples or derivatives; do not assume this license
+relicenses generated dependency code or other GCM server/GUI sources.
+See [the project license scope](../../LICENSE.md).

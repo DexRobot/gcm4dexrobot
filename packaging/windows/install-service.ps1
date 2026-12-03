@@ -1,3 +1,7 @@
+# Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+# This software is dual-licensed under GPLv3 and a commercial license.
+# See LICENSE.md and LICENSES/GPL-3.0.txt for license information.
+
 param([string]$AppDirectory, [switch]$AddService, [string]$Interface)
 $ErrorActionPreference = 'Stop'
 $data = Join-Path $env:ProgramData 'DexRobot/GCM'

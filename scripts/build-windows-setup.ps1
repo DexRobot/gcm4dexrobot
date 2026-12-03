@@ -1,3 +1,7 @@
+# Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+# This software is dual-licensed under GPLv3 and a commercial license.
+# See LICENSE.md and LICENSES/GPL-3.0.txt for license information.
+
 param(
     [string]$QtRoot = 'C:/Qt6/6.9.0/msvc2022_64',
     [string]$VcpkgRoot = 'C:/workspace/share/vcpkg',

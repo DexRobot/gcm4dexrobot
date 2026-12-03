@@ -1,3 +1,7 @@
+# Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+# This software is dual-licensed under GPLv3 and a commercial license.
+# See LICENSE.md and LICENSES/GPL-3.0.txt for license information.
+
 cmake_minimum_required(VERSION 3.28)
 project(GCM4DexRobot VERSION 1.0 LANGUAGES C CXX)
 
@@ -209,6 +213,13 @@ if(GCM4DexRobot_SOURCES)
             message(STATUS \"Preserving existing ${GRCM_IPC_CONFIG_DIR}/devices.ini\")
         endif()
     ")
+
+    # Ship the path-specific license overview and both applicable license texts.
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE.md"
+        DESTINATION "${GRCM_INSTALL_DOCDIR}")
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/LICENSES/Apache-2.0.txt"
+                  "${CMAKE_CURRENT_SOURCE_DIR}/LICENSES/GPL-3.0.txt"
+        DESTINATION "${GRCM_INSTALL_DOCDIR}/LICENSES")
 
     # Public C ABI header, protobuf schema and client library.
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/include/grcm_ipc.h"

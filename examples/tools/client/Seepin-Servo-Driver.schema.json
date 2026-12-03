@@ -1,4 +1,6 @@
 {
+  "license": "Apache-2.0",
+  "copyright": "Copyright (C) 2025 - 2027 DexRobot CO., LTD. China",
   "schema_version": 1,
   "name": "SEEPIN Servo Driver",
   "byte_order": "little",

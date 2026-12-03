@@ -1,4 +1,8 @@
-﻿param([Parameter(Mandatory=$true)][string]$OutputFile)
+﻿# Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+# This software is dual-licensed under GPLv3 and a commercial license.
+# See LICENSE.md and LICENSES/GPL-3.0.txt for license information.
+
+param([Parameter(Mandatory=$true)][string]$OutputFile)
 $ErrorActionPreference = 'Stop'
 # NDIS medium 0 is Ethernet (802.3); exclude Wi-Fi, Bluetooth and virtual NICs.
 $lines = @(Get-NetAdapter -Physical | Where-Object {

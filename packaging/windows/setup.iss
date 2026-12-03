@@ -1,3 +1,7 @@
+; Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+; This software is dual-licensed under GPLv3 and a commercial license.
+; See LICENSE.md and LICENSES/GPL-3.0.txt for license information.
+
 #ifndef PayloadDir
   #define PayloadDir "..\..\build\installer\bin\Release"
 #endif
@@ -38,6 +42,7 @@ Source: "..\..\config\gcm4dr.windows.ini"; DestDir: "{commonappdata}\DexRobot\GC
 Source: "..\..\scripts\windows-service.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "install-service.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "..\..\LICENSE.md"; DestDir: "{app}"
+Source: "..\..\LICENSES\*.txt"; DestDir: "{app}\LICENSES"
 Source: "..\..\docs\README-Windows.md"; DestDir: "{app}"
 Source: "..\..\build\installer\third-party-notices\*"; DestDir: "{app}\third-party-notices"; Flags: recursesubdirs createallsubdirs
 

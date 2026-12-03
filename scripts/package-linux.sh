@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+#
 # This software is dual-licensed under GPLv3 and a commercial license.
 # See LICENSE.md for full license information.
 # Date: Dec 2nd, 2026. Author: Zuo, Ruoyu
@@ -63,6 +65,9 @@ install -m644 "$build/gcm4dexrobot.service" "$stage/lib/systemd/system/"
 printf '/usr/lib/dexrobot\n' > "$stage/etc/ld.so.conf.d/dexrobot.conf"
 cp -a "$root/docs/." "$stage/usr/share/doc/dexrobot/"
 install -m644 "$root/LICENSE.md" "$stage/usr/share/doc/dexrobot/"
+install -d "$stage/usr/share/doc/dexrobot/LICENSES"
+install -m644 "$root/LICENSES/GPL-3.0.txt" "$root/LICENSES/Apache-2.0.txt" \
+    "$stage/usr/share/doc/dexrobot/LICENSES/"
 install -m644 "$root/contrib/soem/LICENSE.md" "$stage/usr/share/doc/dexrobot/SOEM-LICENSE.md"
 cd "$output"
 cpack --config "$root/packaging/linux/CPackConfig.cmake" -G "$generator" \

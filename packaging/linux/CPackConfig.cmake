@@ -1,3 +1,7 @@
+# Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+# This software is dual-licensed under GPLv3 and a commercial license.
+# See LICENSE.md and LICENSES/GPL-3.0.txt for license information.
+
 set(CPACK_PACKAGE_NAME "gcm4dexrobot")
 if(NOT CPACK_PACKAGE_VERSION)
     set(CPACK_PACKAGE_VERSION "1.0.0")
@@ -23,7 +27,9 @@ set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS_PRIVATE_DIRS "/usr/lib/dexrobot")
 set(CPACK_DEBIAN_PACKAGE_CONTROL_STRICT_PERMISSION TRUE)
 set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
     "${CMAKE_CURRENT_LIST_DIR}/postinst;${CMAKE_CURRENT_LIST_DIR}/prerm;${CMAKE_CURRENT_LIST_DIR}/postrm;${CMAKE_CURRENT_LIST_DIR}/conffiles")
-set(CPACK_RPM_PACKAGE_LICENSE "GPL-3.0-only")
+# The distribution includes GPLv3 applications and Apache-2.0 SDK components.
+# Commercial licensing is a separate agreement, not an alternative RPM grant.
+set(CPACK_RPM_PACKAGE_LICENSE "GPL-3.0-only AND Apache-2.0")
 set(CPACK_RPM_PACKAGE_AUTOREQPROV ON)
 set(CPACK_RPM_USER_FILELIST "%config(noreplace) /etc/dexrobot/gcm4dr.ini" "%config(noreplace) /etc/dexrobot/devices.ini")
 set(CPACK_RPM_POST_INSTALL_SCRIPT_FILE "${CMAKE_CURRENT_LIST_DIR}/postinst")

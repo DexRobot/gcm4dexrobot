@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+#
 # This software is dual-licensed under GPLv3 and a commercial
 # license. See the file LICENSE.md distributed with this software for
 # full license information.

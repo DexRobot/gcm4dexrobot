@@ -84,3 +84,11 @@ metadata; PDO Meaning displays the schema's explanation rather than executing a
 device-specific decoder. SDO descriptions display enum/bitfield/state metadata.
 Root `sdo_commands` can document command-code meanings and caveats; the GUI does
 not execute or automatically display that separate command catalogue.
+
+## Example schema licensing
+
+DexRobot-authored JSON examples in `examples/tools/client/` are Apache-2.0.
+Their root `license` and `copyright` properties identify the grant; these
+metadata properties do not alter field validation. Include the Apache license
+and preserve applicable notices when distributing copies or modifications.
+The root project LICENSE.md defines the scope; server/GUI licensing is unchanged.
