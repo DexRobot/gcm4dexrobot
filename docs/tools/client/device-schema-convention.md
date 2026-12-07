@@ -92,3 +92,18 @@ Their root `license` and `copyright` properties identify the grant; these
 metadata properties do not alter field validation. Include the Apache license
 and preserve applicable notices when distributing copies or modifications.
 The root project LICENSE.md defines the scope; server/GUI licensing is unchanged.
+
+## Graphical authoring tool
+
+Build `GCMSchemaJsonEditor` with the optional Qt GUI tools. Its Linux installed name
+is `gcm-schema-json-editor`; Windows setup includes `GCMSchemaJsonEditor.exe`.
+PDO input, PDO output and SDO tabs provide editable field tables, add/remove,
+move up/down and PDO offset/size recalculation. Edit identity, root metadata and
+sizes in Identity / complete JSON and explicitly Apply JSON to tables.
+The extra JSON column preserves optional field metadata, including unknown keys.
+Refresh JSON shows current table data and discards unapplied raw text edits.
+Save/Save As validates the schema and uses atomic replacement; invalid files can
+be opened for repair. Unsaved changes prompt before New/Open/close. No hardware
+connection is made. Live identity and PDO agreement are checked by the console,
+not the standalone editor. Structural validation does not certify the accuracy
+of units, meanings, mode support or vendor-specific metadata.

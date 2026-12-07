@@ -1,12 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+# See LICENSES/Apache-2.0.txt for license information.
+
 @PACKAGE_INIT@
-if(NOT TARGET grcm_ipc_client::grcm_ipc_client)
-    add_library(grcm_ipc_client::grcm_ipc_client SHARED IMPORTED)
-    set_target_properties(grcm_ipc_client::grcm_ipc_client PROPERTIES
-        IMPORTED_LOCATION "${PACKAGE_PREFIX_DIR}/@GRCM_CLIENT_RUNTIME@"
-        INTERFACE_INCLUDE_DIRECTORIES "${PACKAGE_PREFIX_DIR}/include/dexrobot")
-    if(WIN32)
-        set_target_properties(grcm_ipc_client::grcm_ipc_client PROPERTIES
-            IMPORTED_IMPLIB "${PACKAGE_PREFIX_DIR}/lib/dexrobot/grcm_ipc_client.lib")
-    endif()
-endif()
+
+set_and_check(GRCM_IPC_SCHEMA "${PACKAGE_PREFIX_DIR}/share/dexrobot/proto/gcm_ipc.proto")
+set(grcm_ipc_client_SCHEMA "${GRCM_IPC_SCHEMA}")
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+include("${CMAKE_CURRENT_LIST_DIR}/grcm_ipc_clientTargets.cmake")
 check_required_components(grcm_ipc_client)

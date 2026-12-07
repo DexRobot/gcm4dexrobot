@@ -97,6 +97,7 @@ do_uninstall() {
           "${GRCM_PREFIX}/bin/GRCMShmInfo"
     rm -f "${GRCM_PREFIX}/lib/dexrobot/libgrcm_ipc_client.so"*
     rm -f "${GRCM_PREFIX}/lib/pkgconfig/grcm_ipc_client.pc"
+    rm -f "${GRCM_PREFIX}/lib/cmake/grcm_ipc_client/"*.cmake
     rm -rf "${GRCM_PREFIX}/include/dexrobot" \
            "${GRCM_PREFIX}/share/doc/dexrobot" \
            "${GRCM_PREFIX}/share/dexrobot"

@@ -21,6 +21,15 @@ try {
     foreach ($package in 'protobuf','abseil') {
         Copy-Item "$VcpkgRoot/installed/x64-windows/share/$package/copyright" "$notices/$package.txt" -Force
     }
+    $sdk = 'build/installer/sdk'
+    New-Item -ItemType Directory -Path "$sdk/lib/cmake/grcm_ipc_client", "$sdk/include/dexrobot", "$sdk/share/dexrobot/proto" -Force | Out-Null
+    Copy-Item build/installer/installer-sdk/grcm_ipc_clientConfig*.cmake "$sdk/lib/cmake/grcm_ipc_client/" -Force
+    Copy-Item build/installer/installer-sdk/Release/grcm_ipc_clientTargets.cmake "$sdk/lib/cmake/grcm_ipc_client/" -Force
+    $importLibraries = @(Get-ChildItem build/installer -Recurse -Filter grcm_ipc_client.lib | Where-Object { $_.FullName -match '[\\/]Release[\\/]' })
+    if ($importLibraries.Count -ne 1) { throw 'Expected exactly one Release client import library' }
+    Copy-Item $importLibraries[0].FullName "$sdk/lib/" -Force
+    Copy-Item include/grcm_ipc.h "$sdk/include/dexrobot/" -Force
+    Copy-Item proto/gcm_ipc.proto "$sdk/share/dexrobot/proto/" -Force
     & $Compiler packaging/windows/setup.iss
     if ($LASTEXITCODE) { throw 'Installer compilation failed' }
 } finally { Pop-Location }

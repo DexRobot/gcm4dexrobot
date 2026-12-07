@@ -44,6 +44,10 @@ Source: "..\..\proto\gcm_ipc.proto"; DestDir: "{app}\share\grcm_ipc_client"; Fla
 Source: "grcm_ipc_clientConfig.cmake"; DestDir: "{app}\lib\cmake\grcm_ipc_client"; Flags: ignoreversion
 Source: "grcm_ipc_clientTargets.cmake"; DestDir: "{app}\lib\cmake\grcm_ipc_client"; Flags: ignoreversion
 Source: "list-interfaces.ps1"; Flags: dontcopy
+Source: "..\..\build\installer\sdk\lib\cmake\grcm_ipc_client\*.cmake"; DestDir: "{app}\lib\cmake\grcm_ipc_client"; Flags: ignoreversion
+Source: "..\..\build\installer\sdk\lib\grcm_ipc_client.lib"; DestDir: "{app}\lib"; Flags: ignoreversion
+Source: "..\..\build\installer\sdk\include\dexrobot\grcm_ipc.h"; DestDir: "{app}\include\dexrobot"; Flags: ignoreversion
+Source: "..\..\build\installer\sdk\share\dexrobot\proto\gcm_ipc.proto"; DestDir: "{app}\share\dexrobot\proto"; Flags: ignoreversion
 Source: "{#PayloadDir}\*.exe"; DestDir: "{app}"; Excludes: "*Test.exe"; Flags: ignoreversion
 Source: "{#PayloadDir}\*.dll"; DestDir: "{app}"; Excludes: "wpcap.dll,Packet.dll,npcap*.dll"; Flags: ignoreversion
 Source: "{#PayloadDir}\platforms\qwindows.dll"; DestDir: "{app}\platforms"; Flags: ignoreversion
@@ -60,6 +64,7 @@ Source: "..\..\build\installer\third-party-notices\*"; DestDir: "{app}\third-par
 Source: "..\..\docs\development-tutorials.md"; DestDir: "{app}\docs"
 
 [Icons]
+Name: "{group}\GCM Schema JSON Editor"; Filename: "{app}\GCMSchemaJsonEditor.exe"; WorkingDir: "{app}"
 Name: "{group}\GCM Configuration Editor"; Filename: "{app}\GCM4DRConfigGui.exe"; WorkingDir: "{commonappdata}\DexRobot\GCM"
 Name: "{group}\GCM Client Console"; Filename: "{app}\GCMCliConsoleGUI.exe"; WorkingDir: "{commonappdata}\DexRobot\GCM"
 

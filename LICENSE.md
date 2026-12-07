@@ -21,6 +21,7 @@ DexRobot does not hold.
 | `server/GrcmIpcConfig.hxx` | Apache-2.0 |
 | `common/InterfaceIdentity.hxx`, `common/platform_ipc.hxx` | Apache-2.0 |
 | `include/grcm_ipc.h`, `proto/gcm_ipc.proto` | Apache-2.0 |
+| `packaging/grcm_ipc_clientConfig.cmake.in`, `packaging/windows/grcm_ipc_clientTargets.cmake.in` | Apache-2.0 |
 | `libgrcm_ipc_client` built from the listed SDK sources | Apache-2.0, subject to applicable platform/runtime dependency terms |
 | `examples/grcm_cli/python/`, `examples/grcm_cli/java/` (DexRobot-authored files only) | Apache-2.0; third-party/generated dependency code retains its applicable terms |
 | `examples/tools/client/*.json` (DexRobot-authored example schemas) | Apache-2.0 |

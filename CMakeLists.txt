@@ -47,10 +47,13 @@ if(UNIX OR WIN32)
     )
 
     target_include_directories(grcm_ipc_client PUBLIC
-        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    )
+    target_include_directories(grcm_ipc_client PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/server"
         "${CMAKE_CURRENT_SOURCE_DIR}/common"
     )
+    add_library(grcm_ipc_client::grcm_ipc_client ALIAS grcm_ipc_client)
 
     target_link_libraries(grcm_ipc_client PUBLIC Threads::Threads)
 
@@ -158,6 +161,7 @@ if(GCM4DexRobot_SOURCES)
         CACHE PATH "System root for GRCM artifacts")
     set(GRCM_INSTALL_BINDIR "${GRCM_INSTALL_PREFIX}/bin")
     set(GRCM_INSTALL_INCLUDEDIR "${GRCM_INSTALL_PREFIX}/include/dexrobot")
+    target_include_directories(grcm_ipc_client INTERFACE "$<INSTALL_INTERFACE:${GRCM_INSTALL_INCLUDEDIR}>")
     set(GRCM_INSTALL_LIBDIR "${GRCM_INSTALL_PREFIX}/lib/dexrobot")
     set(GRCM_INSTALL_PKGCONFIGDIR "${GRCM_INSTALL_PREFIX}/lib/pkgconfig")
     set(GRCM_INSTALL_DOCDIR "${GRCM_INSTALL_PREFIX}/share/doc/dexrobot")
@@ -243,6 +247,7 @@ if(GCM4DexRobot_SOURCES)
 
     if(TARGET grcm_ipc_client)
         install(TARGETS grcm_ipc_client
+            EXPORT grcm_ipc_clientTargets
             LIBRARY DESTINATION "${GRCM_INSTALL_LIBDIR}"
             ARCHIVE DESTINATION "${GRCM_INSTALL_LIBDIR}"
             RUNTIME DESTINATION "${GRCM_INSTALL_BINDIR}"
@@ -265,6 +270,39 @@ if(GCM4DexRobot_SOURCES)
             "${CMAKE_CURRENT_BINARY_DIR}/grcm_ipc_clientConfig.cmake"
             "${CMAKE_CURRENT_BINARY_DIR}/grcm_ipc_clientConfigVersion.cmake"
             DESTINATION "${GRCM_INSTALL_PREFIX}/lib/cmake/grcm_ipc_client")
+    endif()
+
+    if(TARGET grcm_ipc_client)
+        include(CMakePackageConfigHelpers)
+        set(GRCM_INSTALL_CMAKEDIR "${GRCM_INSTALL_PREFIX}/lib/cmake/grcm_ipc_client")
+        configure_package_config_file(
+            "${CMAKE_CURRENT_SOURCE_DIR}/packaging/grcm_ipc_clientConfig.cmake.in"
+            "${CMAKE_CURRENT_BINARY_DIR}/grcm_ipc_clientConfig.cmake"
+            INSTALL_DESTINATION "${GRCM_INSTALL_CMAKEDIR}"
+            INSTALL_PREFIX "${GRCM_INSTALL_PREFIX}")
+        write_basic_package_version_file(
+            "${CMAKE_CURRENT_BINARY_DIR}/grcm_ipc_clientConfigVersion.cmake"
+            VERSION 1.0.0 COMPATIBILITY SameMajorVersion)
+        install(EXPORT grcm_ipc_clientTargets
+            NAMESPACE grcm_ipc_client::
+            DESTINATION "${GRCM_INSTALL_CMAKEDIR}")
+        install(FILES
+            "${CMAKE_CURRENT_BINARY_DIR}/grcm_ipc_clientConfig.cmake"
+            "${CMAKE_CURRENT_BINARY_DIR}/grcm_ipc_clientConfigVersion.cmake"
+            DESTINATION "${GRCM_INSTALL_CMAKEDIR}")
+    endif()
+
+    if(WIN32 AND TARGET grcm_ipc_client)
+        # setup.exe installs to a user-selected directory, not GRCM_INSTALL_PREFIX.
+        set(GRCM_SETUP_SDK_DIR "${CMAKE_CURRENT_BINARY_DIR}/installer-sdk")
+        configure_package_config_file(
+            "${CMAKE_CURRENT_SOURCE_DIR}/packaging/grcm_ipc_clientConfig.cmake.in"
+            "${GRCM_SETUP_SDK_DIR}/grcm_ipc_clientConfig.cmake"
+            INSTALL_DESTINATION "lib/cmake/grcm_ipc_client")
+        configure_file("${CMAKE_CURRENT_BINARY_DIR}/grcm_ipc_clientConfigVersion.cmake"
+            "${GRCM_SETUP_SDK_DIR}/grcm_ipc_clientConfigVersion.cmake" COPYONLY)
+        file(GENERATE OUTPUT "${GRCM_SETUP_SDK_DIR}/$<CONFIG>/grcm_ipc_clientTargets.cmake"
+            INPUT "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/grcm_ipc_clientTargets.cmake.in")
     endif()
 
     configure_file(
@@ -368,6 +406,14 @@ if((UNIX OR WIN32) AND GCM4DR_BUILD_GUI_TOOLS)
     endif()
 
     if(GCM4DR_QT_WIDGETS)
+        add_executable(GCMSchemaJsonEditor tools/gcm_schema_json_editor.cxx)
+        target_link_libraries(GCMSchemaJsonEditor PRIVATE ${GCM4DR_QT_WIDGETS})
+        set_target_properties(GCMSchemaJsonEditor PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}")
+        if(NOT WIN32)
+            install(PROGRAMS "$<TARGET_FILE:GCMSchemaJsonEditor>"
+                DESTINATION "${GRCM_INSTALL_BINDIR}" RENAME gcm-schema-json-editor)
+        endif()
+
         add_executable(GCM4DRConfigGui tools/gcm4dr_config_gui.cxx)
         target_link_libraries(GCM4DRConfigGui PRIVATE ${GCM4DR_QT_WIDGETS})
         set_target_properties(GCM4DRConfigGui PROPERTIES
@@ -389,21 +435,21 @@ if((UNIX OR WIN32) AND GCM4DR_BUILD_GUI_TOOLS)
         )
 
         if(WIN32)
-            foreach(gui_target IN ITEMS GCM4DRConfigGui GCMCliConsoleGUI)
+            foreach(gui_target IN ITEMS GCM4DRConfigGui GCMCliConsoleGUI GCMSchemaJsonEditor)
                 target_compile_definitions(${gui_target} PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
                 target_compile_options(${gui_target} PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
                 set_target_properties(${gui_target} PROPERTIES WIN32_EXECUTABLE TRUE)
             endforeach()
             find_program(GCM4DR_WINDEPLOYQT windeployqt HINTS "${Qt6_DIR}/../../../bin" "${Qt5_DIR}/../../../bin")
             if(GCM4DR_WINDEPLOYQT)
-                foreach(gui_target IN ITEMS GCM4DRConfigGui GCMCliConsoleGUI)
+                foreach(gui_target IN ITEMS GCM4DRConfigGui GCMCliConsoleGUI GCMSchemaJsonEditor)
                     add_custom_command(TARGET ${gui_target} POST_BUILD
                         COMMAND "${GCM4DR_WINDEPLOYQT}" --no-translations --no-compiler-runtime
                             --no-opengl-sw "$<TARGET_FILE:${gui_target}>"
                         VERBATIM)
                 endforeach()
             endif()
-            install(TARGETS GCM4DRConfigGui GCMCliConsoleGUI RUNTIME DESTINATION "${GRCM_INSTALL_BINDIR}")
+            install(TARGETS GCM4DRConfigGui GCMCliConsoleGUI GCMSchemaJsonEditor RUNTIME DESTINATION "${GRCM_INSTALL_BINDIR}")
         else()
         install(PROGRAMS "$<TARGET_FILE:GCM4DRConfigGui>"
             DESTINATION "${GRCM_INSTALL_BINDIR}"
@@ -650,7 +696,7 @@ if(WIN32)
         endif()
     endforeach()
 endif()
-foreach(gcm_gui IN ITEMS GCM4DRConfigGui GCMCliConsoleGUI)
+foreach(gcm_gui IN ITEMS GCM4DRConfigGui GCMCliConsoleGUI GCMSchemaJsonEditor)
     if(TARGET ${gcm_gui})
         set_target_properties(${gcm_gui} PROPERTIES AUTORCC ON)
         target_sources(${gcm_gui} PRIVATE tools/resources/DexRobot.qrc)
@@ -664,7 +710,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         DESTINATION "${GRCM_INSTALL_PREFIX}/share/icons/hicolor/512x512/apps"
         RENAME dexrobot.png)
     if(TARGET GCM4DRConfigGui AND TARGET GCMCliConsoleGUI)
-        install(FILES packaging/gcm4dr-config-gui.desktop
+        install(FILES packaging/gcm-schema-json-editor.desktop
+                      packaging/gcm4dr-config-gui.desktop
                       packaging/gcm-cli-console-gui.desktop
             DESTINATION "${GRCM_INSTALL_PREFIX}/share/applications")
     endif()

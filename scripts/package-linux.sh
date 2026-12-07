@@ -43,7 +43,7 @@ bin="$build/bin"
 [[ -f "$bin/GCM4DexRobot" ]] || bin="$build/bin/Release"
 install -m755 "$bin/GCM4DexRobot" "$stage/usr/bin/gcm4dexrobot"
 install -m755 "$bin/GRCMShmClient" "$bin/GRCMShmInfo" "$stage/usr/bin/"
-for pair in 'GCM4DRConfigGui:gcm4dr-config-gui' 'GCMCliConsoleGUI:gcm-cli-console-gui'; do
+for pair in 'GCM4DRConfigGui:gcm4dr-config-gui' 'GCMCliConsoleGUI:gcm-cli-console-gui' 'GCMSchemaJsonEditor:gcm-schema-json-editor'; do
     source="${pair%%:*}"; destination="${pair#*:}"
     if [[ -f "$bin/$source" ]]; then
         install -m755 "$bin/$source" "$stage/usr/bin/$destination"
@@ -56,8 +56,11 @@ library="$(find "$build" -name 'libgrcm_ipc_client.so.1.0.0' -type f -print -qui
 cp -a "$(dirname "$library")"/libgrcm_ipc_client.so* "$stage/usr/lib/dexrobot/"
 install -m644 "$root/include/grcm_ipc.h" "$stage/usr/include/dexrobot/"
 install -m644 "$build/grcm_ipc_client.pc" "$stage/usr/lib/pkgconfig/"
-install -Dm644 "$build/grcm_ipc_clientConfig.cmake" "$stage/usr/lib/cmake/grcm_ipc_client/grcm_ipc_clientConfig.cmake"
-install -m644 "$build/grcm_ipc_clientConfigVersion.cmake" "$stage/usr/lib/cmake/grcm_ipc_client/"
+install -d "$stage/usr/lib/cmake/grcm_ipc_client"
+install -m644 "$build/grcm_ipc_clientConfig.cmake" \
+    "$build/grcm_ipc_clientConfigVersion.cmake" \
+    "$build"/CMakeFiles/Export/*/grcm_ipc_clientTargets*.cmake \
+    "$stage/usr/lib/cmake/grcm_ipc_client/"
 install -m644 "$root/proto/gcm_ipc.proto" "$stage/usr/share/dexrobot/proto/"
 for name in gcm4dr.ini devices.ini; do
     install -m644 "$root/config/$name" "$stage/etc/dexrobot/$name"

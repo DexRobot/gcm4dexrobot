@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=GCM Schema JSON Editor
+Exec=gcm-schema-json-editor
+Icon=dexrobot
+Terminal=false
+Categories=Development;Utility;

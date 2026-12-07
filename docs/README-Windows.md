@@ -80,3 +80,22 @@ For diagnostics, list physical NICs with `GCM4DexRobot.exe --list-interfaces`.
 EtherCAT frames; it does not establish that an EtherCAT slave is present.
 Service RUNNING means the host is running, not that all device groups reached OP.
 Close clients retaining shared memory before restarting the master.
+
+## Client SDK installed by setup.exe
+
+The installer includes the client DLL at the application root, the import
+library in `lib/`, the public header in `include/dexrobot/`, the protobuf schema
+in `share/dexrobot/proto/gcm_ipc.proto`, and the CMake package in
+`lib/cmake/grcm_ipc_client/`. Package paths are relative to the actual install
+location, including a user-selected directory.
+
+```cmake
+find_package(grcm_ipc_client 1.0 CONFIG REQUIRED)
+target_link_libraries(your_app PRIVATE grcm_ipc_client::grcm_ipc_client)
+# GRCM_IPC_SCHEMA and grcm_ipc_client_SCHEMA identify the installed .proto.
+```
+
+Set `CMAKE_PREFIX_PATH` to the installed GCM directory, or set
+`grcm_ipc_client_DIR` to its `lib/cmake/grcm_ipc_client` directory. The installed
+SDK is the x64 Release build; ensure compatible compiler/runtime settings and
+make the installed DLL discoverable at application runtime.

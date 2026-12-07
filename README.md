@@ -326,3 +326,40 @@ installed configuration first, then configuration relative to the executable.
 Clients enumerate `product@HASH` groups through the registry. The descriptor
 includes `interface_name`; use the matching native client library on each OS.
 See the development tutorials for interface-specific attachment.
+
+## CMake client package
+
+Installation provides `/usr/lib/cmake/grcm_ipc_client/` (under
+`GRCM_INSTALL_PREFIX` when overridden). Consumers can use:
+
+```cmake
+find_package(grcm_ipc_client 1.0 CONFIG REQUIRED)
+target_link_libraries(your_app PRIVATE grcm_ipc_client::grcm_ipc_client)
+```
+
+The imported target supplies the public header directory, library and Threads
+dependency. For a nonstandard installation, set `CMAKE_PREFIX_PATH` to its
+prefix or `grcm_ipc_client_DIR` to its package directory. Package paths follow
+`GRCM_INSTALL_PREFIX`; moving the installed tree requires regeneration for the
+new prefix. pkg-config remains supported.
+
+## Device schema editor
+
+`GCMSchemaJsonEditor` (`gcm-schema-json-editor` on Linux) creates and edits convention-v1
+JSON files without connecting to hardware. Build with Qt Widgets:
+
+```sh
+cmake --build build --target GCMSchemaJsonEditor
+```
+
+Use New/Open, edit the PDO input/output or SDO tables, and add/remove/reorder
+fields. Recalculate offsets/size after modifying PDO order or widths. The
+Identity / complete JSON tab edits identity, sizes and optional metadata; click
+Apply JSON to tables before saving. Extra field metadata is editable as a JSON
+object and preserved across table edits. Validate checks required fields,
+identity syntax, types/widths, duplicate addresses, contiguous offsets, sizes
+and SDO access. Saving is atomic and requires valid JSON within 4 MiB.
+
+The editor does not verify a live device or remap PDOs; Load Schema in the
+console still checks actual identity and active mappings. See the
+[schema convention](docs/tools/client/device-schema-convention.md).
