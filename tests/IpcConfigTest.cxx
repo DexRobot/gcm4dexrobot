@@ -1,14 +1,14 @@
 /**
-* Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
-*
-* This software is dual-licensed under GPLv3 and a commercial
-* license. See the file LICENSE.md distributed with this software for
-* full license information.
-*
-* Date: Oct 23rd, 2026
-* Author: Zuo, Ruoyu
-*
-**/
+ * Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+ *
+ * This software is dual-licensed under GPLv3 and a commercial
+ * license. See the file LICENSE.md distributed with this software for
+ * full license information.
+ *
+ * Date: Oct 23rd, 2026
+ * Author: Zuo, Ruoyu
+ *
+ **/
 
 #include "GrcmIpcConfig.hxx"
 #include "IniConfig.hxx"
@@ -37,6 +37,7 @@ void check(const bool condition, const char *what)
         std::printf("FAIL: %s\n", what);
         ++failures;
     }
+
 }
 
 } // namespace
@@ -83,8 +84,7 @@ int main()
           "read pdo_output_queue_depth");
     check(ini.getUInt("ipc", "sdo_queue_depth", value, error) && value == 10000,
           "read sdo_queue_depth");
-    check(ini.getUInt("ipc", "max_slaves", value, error) && value == 16,
-          "read max_slaves");
+    check(ini.getUInt("ipc", "max_slaves", value, error) && value == 16, "read max_slaves");
     check(ini.getUInt("ipc", "pdo_layout_version", value, error) && value == 1,
           "read pdo_layout_version");
     check(ini.getUInt("ipc", "slave_group_edition", value, error) && value == 0,
@@ -102,34 +102,28 @@ int main()
           "read sdo blocking_timeout_us");
 
     std::string esiPath;
-    check(ini.getString("esi", "path", esiPath, error)
-              && esiPath == "/etc/dexrobot/esi",
+    check(ini.getString("esi", "path", esiPath, error) && esiPath == "/etc/dexrobot/esi",
           "read esi path");
-    check(ini.getUInt("esi", "required", value, error) && value == 0,
-          "read esi required");
+    check(ini.getUInt("esi", "required", value, error) && value == 0, "read esi required");
 
-    check(ini.getUInt("global", "strict_slave_mode", value, error)
-              && value == 1,
+    check(ini.getUInt("global", "strict_slave_mode", value, error) && value == 1,
           "read strict_slave_mode");
-    check(!ini.has("global", "strict_complete_slave_mode"),
-          "strict_complete moved to devices.ini");
+    check(!ini.has("global", "strict_complete_slave_mode"), "strict_complete moved to devices.ini");
     std::string deviceConfig;
-    check(ini.getString("global", "device_config", deviceConfig, error)
-              && deviceConfig == "/etc/dexrobot/devices.ini",
+    check(ini.getString("global", "device_config", deviceConfig, error) &&
+              deviceConfig == "/etc/dexrobot/devices.ini",
           "read device_config");
 
     bool strictSlave = false;
-    check(ini.getBool("global", "strict_slave_mode", strictSlave, error)
-              && strictSlave,
+    check(ini.getBool("global", "strict_slave_mode", strictSlave, error) && strictSlave,
           "read strict_slave_mode as bool");
 
     const auto sections = ini.sections();
-    check(std::find(sections.begin(), sections.end(), "global") != sections.end()
-              && std::find(sections.begin(), sections.end(), "esi") != sections.end(),
+    check(std::find(sections.begin(), sections.end(), "global") != sections.end() &&
+              std::find(sections.begin(), sections.end(), "esi") != sections.end(),
           "enumerate INI sections");
 
-    check(!ini.getUInt("ipc", "does_not_exist", value, error),
-          "missing key rejected");
+    check(!ini.getUInt("ipc", "does_not_exist", value, error), "missing key rejected");
 
     {
         std::ofstream bad("/tmp/grcm_ipc_config_bad.ini");
@@ -137,14 +131,11 @@ int main()
     }
 
     IniConfig badIni;
-    check(badIni.load("/tmp/grcm_ipc_config_bad.ini", error),
-          "load invalid-value INI");
-    check(!badIni.getUInt("ipc", "pdo_queue_depth", value, error),
-          "invalid integer rejected");
+    check(badIni.load("/tmp/grcm_ipc_config_bad.ini", error), "load invalid-value INI");
+    check(!badIni.getUInt("ipc", "pdo_queue_depth", value, error), "invalid integer rejected");
 
     IniConfig missingIni;
-    check(!missingIni.load("/tmp/grcm_ipc_config_missing.ini", error),
-          "missing file rejected");
+    check(!missingIni.load("/tmp/grcm_ipc_config_missing.ini", error), "missing file rejected");
 
     {
         std::ofstream badBool("/tmp/grcm_ipc_config_bad_bool.ini");
@@ -152,8 +143,7 @@ int main()
     }
 
     IniConfig boolIni;
-    check(boolIni.load("/tmp/grcm_ipc_config_bad_bool.ini", error),
-          "load invalid-boolean INI");
+    check(boolIni.load("/tmp/grcm_ipc_config_bad_bool.ini", error), "load invalid-boolean INI");
     bool parsedBool = false;
     check(!boolIni.getBool("global", "strict_slave_mode", parsedBool, error),
           "invalid boolean rejected");
@@ -162,9 +152,13 @@ int main()
     std::remove("/tmp/grcm_ipc_config_bad_bool.ini");
 
     if (failures == 0)
+    {
         std::printf("ipc config tests passed\n");
+    }
     else
+    {
         std::printf("ipc config tests FAILED: %d\n", failures);
+    }
 
     return failures == 0 ? 0 : 1;
 }

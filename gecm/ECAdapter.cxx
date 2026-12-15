@@ -1,14 +1,14 @@
 /**
-* Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
-*
-* This software is dual-licensed under GPLv3 and a commercial
-* license. See the file LICENSE.md distributed with this software for
-* full license information.
-*
-* Date: Oct 23rd, 2026
-* Author: Zuo, Ruoyu
-*
-**/
+ * Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+ *
+ * This software is dual-licensed under GPLv3 and a commercial
+ * license. See the file LICENSE.md distributed with this software for
+ * full license information.
+ *
+ * Date: Oct 23rd, 2026
+ * Author: Zuo, Ruoyu
+ *
+ **/
 
 #include "ECAdapter.hxx"
 #include "GCMServerRWMem.hxx"
@@ -62,13 +62,18 @@ size_t boundedStrLen(const char *text, const size_t capacity)
 {
     size_t length = 0;
     while (length < capacity && text[length] != '\0')
+    {
         ++length;
+    }
+
     return length;
 }
 
-void unmapFoe(void *map, size_t length) {
+void unmapFoe(void *map, size_t length)
+{
 #ifdef _WIN32
-    (void)length; UnmapViewOfFile(map);
+    (void)length;
+    UnmapViewOfFile(map);
 #else
     ::munmap(map, length);
 #endif
@@ -77,21 +82,24 @@ void unmapFoe(void *map, size_t length) {
 bool isAllowedFoeSource(const uint8_t kind, const char *path)
 {
 #ifdef _WIN32
-    return kind == GRCM_FOE_SOURCE_FILE && path && std::strlen(path) > 3
-           && std::isalpha(static_cast<unsigned char>(path[0])) && path[1] == ':'
-           && (path[2] == '\\' || path[2] == '/');
+    return kind == GRCM_FOE_SOURCE_FILE && path && std::strlen(path) > 3 &&
+           std::isalpha(static_cast<unsigned char>(path[0])) && path[1] == ':' &&
+           (path[2] == '\\' || path[2] == '/');
 #else
     if (path == nullptr || path[0] != '/')
+    {
         return false;
+    }
 
     if (kind == GRCM_FOE_SOURCE_MEMFD)
     {
-        return std::strncmp(path, "/proc/", 6) == 0
-               && std::strstr(path, "/fd/") != nullptr;
+        return std::strncmp(path, "/proc/", 6) == 0 && std::strstr(path, "/fd/") != nullptr;
     }
 
     if (kind == GRCM_FOE_SOURCE_FILE)
+    {
         return std::strncmp(path, "/dev/shm/", 9) == 0;
+    }
 
     return false;
 #endif
@@ -106,18 +114,25 @@ bool startDebugEnabled()
 void startDebug(const std::string &message)
 {
     if (startDebugEnabled())
+    {
         std::fprintf(stderr, "[start] %s\n", message.c_str());
+    }
 }
 
 void reportFailure(const ErrorInfo &info)
 {
     std::fprintf(stderr, "[start] FAILED: %s (code=%s, stage=%d, domain=%d)\n",
-                 info.message.c_str(), toString(info.code),
-                 static_cast<int>(info.stage), static_cast<int>(info.domain));
+                 info.message.c_str(), toString(info.code), static_cast<int>(info.stage),
+                 static_cast<int>(info.domain));
     if (!info.detail.empty())
+    {
         std::fprintf(stderr, "[start]   detail: %s\n", info.detail.c_str());
+    }
+
     if (!info.remedy.empty())
+    {
         std::fprintf(stderr, "[start]   remedy: %s\n", info.remedy.c_str());
+    }
 }
 
 // Prominent reminder for the mandatory configuration file. Written to stderr
@@ -135,25 +150,20 @@ void remindMissingConfig(const std::string &path, const bool defaultPath)
 
     if (defaultPath)
     {
-        std::fprintf(stderr,
-                     "*   default example: %s.example\n",
-                     path.c_str());
+        std::fprintf(stderr, "*   default example: %s.example\n", path.c_str());
     }
 
-    std::fprintf(stderr,
-                 "**********************************************************************\n"
-                 "\n");
+    std::fprintf(stderr, "**********************************************************************\n"
+                         "\n");
     std::fflush(stderr);
 }
 
 // Resolves the config path (empty = default) and loads the INI file. The file
 // is mandatory: a missing default or explicitly supplied file is an error.
-bool loadConfigIni(const std::string &explicitPath, IniConfig &ini,
-                   std::string &error)
+bool loadConfigIni(const std::string &explicitPath, IniConfig &ini, std::string &error)
 {
-    const std::string path = explicitPath.empty()
-                                 ? std::string(DEFAULT_IPC_CONFIG_PATH)
-                                 : explicitPath;
+    const std::string path =
+        explicitPath.empty() ? std::string(DEFAULT_IPC_CONFIG_PATH) : explicitPath;
 
     // The configuration file is mandatory: built-in defaults are not a
     // substitute for an installed /etc/dexrobot/gcm4dr.ini.
@@ -173,8 +183,7 @@ bool loadConfigIni(const std::string &explicitPath, IniConfig &ini,
     return true;
 }
 
-const DeviceSlaveSpec *findManifestSpec(const DeviceManifest &manifest,
-                                        const EcSlaveInfo &info,
+const DeviceSlaveSpec *findManifestSpec(const DeviceManifest &manifest, const EcSlaveInfo &info,
                                         const bool strict)
 {
     // Enabled groups are authoritative; disabled groups remain usable as
@@ -185,12 +194,13 @@ const DeviceSlaveSpec *findManifestSpec(const DeviceManifest &manifest,
         for (const DeviceGroup &group : manifest.groups())
         {
             if (group.enabled != enabled)
+            {
                 continue;
+            }
 
             for (const DeviceSlaveSpec &spec : group.slaves)
             {
-                if (spec.vendorId == info.vendorId
-                    && spec.productId == info.productId)
+                if (spec.vendorId == info.vendorId && spec.productId == info.productId)
                 {
                     return &spec;
                 }
@@ -202,12 +212,16 @@ const DeviceSlaveSpec *findManifestSpec(const DeviceManifest &manifest,
             for (const DeviceGroup &group : manifest.groups())
             {
                 if (group.enabled != enabled)
+                {
                     continue;
+                }
 
                 for (const DeviceSlaveSpec &spec : group.slaves)
                 {
                     if (!spec.name.empty() && spec.name == info.name)
+                    {
                         return &spec;
+                    }
                 }
             }
         }
@@ -216,16 +230,16 @@ const DeviceSlaveSpec *findManifestSpec(const DeviceManifest &manifest,
     };
 
     if (const DeviceSlaveSpec *spec = findInGroups(true))
+    {
         return spec;
+    }
 
     return findInGroups(false);
 }
 
-bool slaveMatchesSpec(const EcSlaveInfo &info, const DeviceSlaveSpec &spec,
-                      const bool strict)
+bool slaveMatchesSpec(const EcSlaveInfo &info, const DeviceSlaveSpec &spec, const bool strict)
 {
-    if (spec.vendorId == info.vendorId
-        && spec.productId == info.productId)
+    if (spec.vendorId == info.vendorId && spec.productId == info.productId)
     {
         return true;
     }
@@ -237,8 +251,7 @@ bool slaveMatchesSpec(const EcSlaveInfo &info, const DeviceSlaveSpec &spec,
 // number matched per slot. Used by both validation and group building so the
 // completeness decision and the published membership cannot diverge.
 std::vector<size_t> matchGroupSlaves(const DeviceGroup &group,
-                                     const std::vector<EcSlaveInfo> &slaves,
-                                     const bool strict)
+                                     const std::vector<EcSlaveInfo> &slaves, const bool strict)
 {
     std::vector<size_t> matched(group.slaves.size(), 0);
 
@@ -247,7 +260,9 @@ std::vector<size_t> matchGroupSlaves(const DeviceGroup &group,
         for (size_t i = 0; i < group.slaves.size(); ++i)
         {
             if (matched[i] >= group.slaves[i].count)
+            {
                 continue;
+            }
 
             if (slaveMatchesSpec(info, group.slaves[i], strict))
             {
@@ -260,19 +275,24 @@ std::vector<size_t> matchGroupSlaves(const DeviceGroup &group,
     return matched;
 }
 
-}
-
+} // namespace
 
 const char *stateName(uint16 state)
 {
     switch (state & 0x0F)
     {
-        case EC_STATE_INIT:        return "INIT";
-        case EC_STATE_PRE_OP:      return "PRE-OP";
-        case EC_STATE_BOOT:        return "BOOT";
-        case EC_STATE_SAFE_OP:     return "SAFE-OP";
-        case EC_STATE_OPERATIONAL: return "OP";
-        default:                   return "UNKNOWN";
+    case EC_STATE_INIT:
+        return "INIT";
+    case EC_STATE_PRE_OP:
+        return "PRE-OP";
+    case EC_STATE_BOOT:
+        return "BOOT";
+    case EC_STATE_SAFE_OP:
+        return "SAFE-OP";
+    case EC_STATE_OPERATIONAL:
+        return "OP";
+    default:
+        return "UNKNOWN";
     }
 }
 
@@ -293,12 +313,10 @@ std::string toHex32(const uint32_t v)
 int detectSlaveCount(ecx_contextt *context)
 {
     uint16 type = 0;
-    return ecx_BRD(&context->port, 0x0000, ECT_REG_TYPE, sizeof(type), &type,
-                   EC_TIMEOUTSAFE);
+    return ecx_BRD(&context->port, 0x0000, ECT_REG_TYPE, sizeof(type), &type, EC_TIMEOUTSAFE);
 }
 
-ECAdapter::ECAdapter(const std::string & interface)
-: IConnAdapter(interface)
+ECAdapter::ECAdapter(const std::string &interface) : IConnAdapter(interface)
 {
     // The bus is opened by start(), never by the constructor: an earlier
     // ecx_init() here left a second bound socket behind and made start()
@@ -324,8 +342,8 @@ void ECAdapter::setIpcConfigFile(std::string path)
 
 bool ECAdapter::stopRequestedNow() const noexcept
 {
-    return stopRequested.load(std::memory_order_relaxed)
-           || (externalStopFlag != nullptr && *externalStopFlag != 0);
+    return stopRequested.load(std::memory_order_relaxed) ||
+           (externalStopFlag != nullptr && *externalStopFlag != 0);
 }
 
 void ECAdapter::teardownGroups()
@@ -338,7 +356,9 @@ void ECAdapter::teardownGroups()
         stopGroupSdo(*group);
 
         if (registry != nullptr)
+        {
             registry->remove(interfaceGroupName(interface_name, group->name));
+        }
 
         if (group->rwMem != nullptr)
         {
@@ -361,11 +381,13 @@ void ECAdapter::teardownBus()
     {
         if (bus.ctx.slavecount > 0)
         {
-            for (const EcSlaveInfo & info : slaves)
+            for (const EcSlaveInfo &info : slaves)
             {
-                ec_slavet& sl = bus.ctx.slavelist[info.slave];
+                ec_slavet &sl = bus.ctx.slavelist[info.slave];
                 if (sl.outputs != nullptr && sl.Obytes > 0)
+                {
                     std::memset(sl.outputs, 0, sl.Obytes);
+                }
             }
 
             bus.ctx.slavelist[0].state = EC_STATE_SAFE_OP;
@@ -403,6 +425,9 @@ void ECAdapter::teardownBus()
     sdoCyclicActive.store(false, std::memory_order_relaxed);
     bus.expectedWkc = 0;
     slaves.clear();
+    // A closed bus starts a new discovery epoch. Report the declared SII
+    // identities again when the same slaves are found after a power cycle.
+    lastValidationSignature.clear();
 }
 
 bool ECAdapter::loadIpcConfig(std::string &error)
@@ -411,32 +436,31 @@ bool ECAdapter::loadIpcConfig(std::string &error)
 
     IniConfig ini;
     if (!loadConfigIni(ipcConfigPath, ini, error))
+    {
         return false;
+    }
 
-    const std::string configPath = ipcConfigPath.empty()
-                                       ? std::string(DEFAULT_IPC_CONFIG_PATH)
-                                       : ipcConfigPath;
+    const std::string configPath =
+        ipcConfigPath.empty() ? std::string(DEFAULT_IPC_CONFIG_PATH) : ipcConfigPath;
 
     // The configuration file is mandatory; parse [ipc]/[sdo] unconditionally.
     {
         const auto read = [&](const char *key, uint32_t &target)
         {
-            return !ini.has("ipc", key)
-                   || ini.getUInt("ipc", key, target, error);
+            return !ini.has("ipc", key) || ini.getUInt("ipc", key, target, error);
         };
 
-        const bool ok =
-            read("pdo_queue_depth", ipcConfig.pdoQueueDepth)
-            && read("pdo_output_queue_depth", ipcConfig.pdoOutputQueueDepth)
-            && read("sdo_queue_depth", ipcConfig.sdoQueueDepth)
-            && read("sdo_response_queue_depth", ipcConfig.sdoResponseQueueDepth)
-            && read("max_slaves", ipcConfig.maxSlaves)
-            && read("pdo_input_bytes", ipcConfig.pdoInputBytes)
-            && read("pdo_output_bytes", ipcConfig.pdoOutputBytes)
-            && read("sdo_data_bytes", ipcConfig.sdoDataBytes)
-            && read("pdo_layout_version", ipcConfig.pdoLayoutVersion)
-            && read("sdo_layout_version", ipcConfig.sdoLayoutVersion)
-            && read("slave_group_edition", ipcConfig.slaveGroupEdition);
+        const bool ok = read("pdo_queue_depth", ipcConfig.pdoQueueDepth) &&
+                        read("pdo_output_queue_depth", ipcConfig.pdoOutputQueueDepth) &&
+                        read("sdo_queue_depth", ipcConfig.sdoQueueDepth) &&
+                        read("sdo_response_queue_depth", ipcConfig.sdoResponseQueueDepth) &&
+                        read("max_slaves", ipcConfig.maxSlaves) &&
+                        read("pdo_input_bytes", ipcConfig.pdoInputBytes) &&
+                        read("pdo_output_bytes", ipcConfig.pdoOutputBytes) &&
+                        read("sdo_data_bytes", ipcConfig.sdoDataBytes) &&
+                        read("pdo_layout_version", ipcConfig.pdoLayoutVersion) &&
+                        read("sdo_layout_version", ipcConfig.sdoLayoutVersion) &&
+                        read("slave_group_edition", ipcConfig.slaveGroupEdition);
 
         if (!ok)
         {
@@ -447,22 +471,19 @@ bool ECAdapter::loadIpcConfig(std::string &error)
         // [sdo] controls how the PDO thread paces the SDO mailbox.
         const auto readSdo = [&](const char *key, uint32_t &target)
         {
-            return !ini.has("sdo", key)
-                   || ini.getUInt("sdo", key, target, error);
+            return !ini.has("sdo", key) || ini.getUInt("sdo", key, target, error);
         };
 
-        uint32_t cyclic      = cfg.sdoCyclicMailbox ? 1u : 0u;
+        uint32_t cyclic = cfg.sdoCyclicMailbox ? 1u : 0u;
         uint32_t opsPerCycle = cfg.sdoMailboxOpsPerCycle;
-        uint32_t guardUs     = cfg.sdoMailboxGuardUs;
-        uint32_t cyclicUs    = cfg.sdoCyclicTimeoutUs;
-        uint32_t blockingUs  = cfg.sdoBlockingTimeoutUs;
+        uint32_t guardUs = cfg.sdoMailboxGuardUs;
+        uint32_t cyclicUs = cfg.sdoCyclicTimeoutUs;
+        uint32_t blockingUs = cfg.sdoBlockingTimeoutUs;
 
         const bool sdoOk =
-            readSdo("cyclic_mailbox", cyclic)
-            && readSdo("mailbox_ops_per_cycle", opsPerCycle)
-            && readSdo("mailbox_guard_us", guardUs)
-            && readSdo("cyclic_timeout_us", cyclicUs)
-            && readSdo("blocking_timeout_us", blockingUs);
+            readSdo("cyclic_mailbox", cyclic) && readSdo("mailbox_ops_per_cycle", opsPerCycle) &&
+            readSdo("mailbox_guard_us", guardUs) && readSdo("cyclic_timeout_us", cyclicUs) &&
+            readSdo("blocking_timeout_us", blockingUs);
 
         if (!sdoOk)
         {
@@ -470,22 +491,18 @@ bool ECAdapter::loadIpcConfig(std::string &error)
             return false;
         }
 
-        if (cyclic > 1
-            || opsPerCycle < 1 || opsPerCycle > 8
-            || guardUs > 5000
-            || cyclicUs < 1000 || cyclicUs > 1000000
-            || blockingUs < 100 || blockingUs > 100000)
+        if (cyclic > 1 || opsPerCycle < 1 || opsPerCycle > 8 || guardUs > 5000 || cyclicUs < 1000 ||
+            cyclicUs > 1000000 || blockingUs < 100 || blockingUs > 100000)
         {
-            error = "IPC config '" + configPath
-                    + "': invalid [sdo] section";
+            error = "IPC config '" + configPath + "': invalid [sdo] section";
             return false;
         }
 
-        cfg.sdoCyclicMailbox      = cyclic != 0;
+        cfg.sdoCyclicMailbox = cyclic != 0;
         cfg.sdoMailboxOpsPerCycle = static_cast<uint16_t>(opsPerCycle);
-        cfg.sdoMailboxGuardUs     = guardUs;
-        cfg.sdoCyclicTimeoutUs    = cyclicUs;
-        cfg.sdoBlockingTimeoutUs  = blockingUs;
+        cfg.sdoMailboxGuardUs = guardUs;
+        cfg.sdoCyclicTimeoutUs = cyclicUs;
+        cfg.sdoBlockingTimeoutUs = blockingUs;
     }
 
     std::string validateError;
@@ -495,14 +512,14 @@ bool ECAdapter::loadIpcConfig(std::string &error)
         return false;
     }
 
-    startDebug("IPC config: pdo=" + std::to_string(ipcConfig.pdoQueueDepth)
-               + " pdoOut=" + std::to_string(ipcConfig.pdoOutputQueueDepth)
-               + " sdo=" + std::to_string(ipcConfig.sdoQueueDepth)
-               + " sdoResp=" + std::to_string(ipcConfig.sdoResponseQueueDepth)
-               + " maxSlaves=" + std::to_string(ipcConfig.maxSlaves)
-               + " pdoIn=" + std::to_string(ipcConfig.pdoInputBytes)
-               + " pdoOutBytes=" + std::to_string(ipcConfig.pdoOutputBytes)
-               + " sdoData=" + std::to_string(ipcConfig.sdoDataBytes));
+    startDebug("IPC config: pdo=" + std::to_string(ipcConfig.pdoQueueDepth) +
+               " pdoOut=" + std::to_string(ipcConfig.pdoOutputQueueDepth) +
+               " sdo=" + std::to_string(ipcConfig.sdoQueueDepth) +
+               " sdoResp=" + std::to_string(ipcConfig.sdoResponseQueueDepth) +
+               " maxSlaves=" + std::to_string(ipcConfig.maxSlaves) +
+               " pdoIn=" + std::to_string(ipcConfig.pdoInputBytes) +
+               " pdoOutBytes=" + std::to_string(ipcConfig.pdoOutputBytes) +
+               " sdoData=" + std::to_string(ipcConfig.sdoDataBytes));
     return true;
 }
 
@@ -518,7 +535,7 @@ bool ECAdapter::buildGroups(std::string &error)
 
     struct Candidate
     {
-        std::string        name;
+        std::string name;
         const DeviceGroup *group = nullptr;
     };
 
@@ -529,7 +546,9 @@ bool ECAdapter::buildGroups(std::string &error)
         for (const DeviceGroup &group : deviceManifest.groups())
         {
             if (group.enabled)
+            {
                 candidates.push_back({group.name, &group});
+            }
         }
 
         if (candidates.empty())
@@ -547,11 +566,10 @@ bool ECAdapter::buildGroups(std::string &error)
 
     for (const Candidate &candidate : candidates)
     {
-        if (candidate.name.empty()
-            || candidate.name.size() >= GRCM_MAX_GROUP_NAME)
+        if (candidate.name.empty() || candidate.name.size() >= GRCM_MAX_GROUP_NAME)
         {
-            error = "invalid device group name (must be 1.."
-                    + std::to_string(GRCM_MAX_GROUP_NAME - 1) + " bytes)";
+            error = "invalid device group name (must be 1.." +
+                    std::to_string(GRCM_MAX_GROUP_NAME - 1) + " bytes)";
             return false;
         }
 
@@ -559,19 +577,20 @@ bool ECAdapter::buildGroups(std::string &error)
         // slaves are present. Non-strict groups may start with a subset.
         if (candidate.group != nullptr && candidate.group->strictComplete)
         {
-            const auto matched = matchGroupSlaves(*candidate.group, slaves,
-                                                  cfg.strictSlaveMode);
+            const auto matched = matchGroupSlaves(*candidate.group, slaves, cfg.strictSlaveMode);
             size_t present = 0;
             for (const size_t count : matched)
+            {
                 present += count;
+            }
 
             if (present < candidate.group->totalSlaves())
             {
                 if (startDebugEnabled())
                 {
-                    startDebug("skipping incomplete strict group '"
-                               + candidate.name + "'");
+                    startDebug("skipping incomplete strict group '" + candidate.name + "'");
                 }
+
                 continue;
             }
         }
@@ -601,16 +620,18 @@ bool ECAdapter::buildGroups(std::string &error)
             }
 
             if (!belongs)
-                continue;
-
-            if (inputOffset + sl.Ibytes
-                    > static_cast<uint32_t>(GCMServerRWMem::MAX_PDO_INPUT_BYTES)
-                || outputOffset + sl.Obytes
-                    > static_cast<uint32_t>(GCMServerRWMem::MAX_PDO_OUTPUT_BYTES)
-                || group->members.size() >= GCMServerRWMem::MAX_SLAVES)
             {
-                error = "device group '" + group->name
-                        + "' exceeds the IPC payload or slave limits";
+                continue;
+            }
+
+            if (inputOffset + sl.Ibytes >
+                    static_cast<uint32_t>(GCMServerRWMem::MAX_PDO_INPUT_BYTES) ||
+                outputOffset + sl.Obytes >
+                    static_cast<uint32_t>(GCMServerRWMem::MAX_PDO_OUTPUT_BYTES) ||
+                group->members.size() >= GCMServerRWMem::MAX_SLAVES)
+            {
+                error =
+                    "device group '" + group->name + "' exceeds the IPC payload or slave limits";
                 return false;
             }
 
@@ -620,23 +641,21 @@ bool ECAdapter::buildGroups(std::string &error)
             member.outputOffset = static_cast<uint16_t>(outputOffset);
             group->members.push_back(member);
 
-            identity += std::to_string(info.slave) + "/"
-                        + std::to_string(info.vendorId) + "/"
-                        + std::to_string(info.productId) + "/"
-                        + std::to_string(sl.eep_rev) + "/"
-                        + info.deviceType + "/"
-                        + std::to_string(info.esiVendorId) + "/"
-                        + std::to_string(info.esiProductId) + "/"
-                        + std::to_string(info.esiRevision) + "/"
-                        + (info.identityMapped ? "1" : "0") + "/"
-                        + info.declarationSource + ";";
+            identity += std::to_string(info.slave) + "/" + std::to_string(info.vendorId) + "/" +
+                        std::to_string(info.productId) + "/" + std::to_string(sl.eep_rev) + "/" +
+                        info.deviceType + "/" + std::to_string(info.esiVendorId) + "/" +
+                        std::to_string(info.esiProductId) + "/" + std::to_string(info.esiRevision) +
+                        "/" + (info.identityMapped ? "1" : "0") + "/" + info.declarationSource +
+                        ";";
 
             inputOffset += sl.Ibytes;
             outputOffset += sl.Obytes;
         }
 
         if (group->members.empty())
+        {
             continue;
+        }
 
         group->identitySignature = std::move(identity);
         group->inputBytes = static_cast<uint16_t>(inputOffset);
@@ -644,10 +663,8 @@ bool ECAdapter::buildGroups(std::string &error)
 
         // Keep at least one byte allocated so publishPdo() always receives a
         // valid pointer even when the group has no inputs or no outputs.
-        group->inputImage.assign(group->inputBytes > 0 ? group->inputBytes : 1,
-                                 uint8_t{0});
-        group->outputImage.assign(
-            group->outputBytes > 0 ? group->outputBytes : 1, uint8_t{0});
+        group->inputImage.assign(group->inputBytes > 0 ? group->inputBytes : 1, uint8_t{0});
+        group->outputImage.assign(group->outputBytes > 0 ? group->outputBytes : 1, uint8_t{0});
         built.push_back(std::move(group));
     }
 
@@ -661,15 +678,16 @@ bool ECAdapter::buildGroups(std::string &error)
     // is still present; otherwise the first present enabled group gets it.
     std::string primaryName = preferredPrimaryGroup;
     const bool preferredPresent =
-        !primaryName.empty()
-        && std::any_of(built.begin(), built.end(),
-                       [&](const std::unique_ptr<GroupRuntime> &group)
-                       {
-                           return group->name == primaryName;
-                       });
+        !primaryName.empty() && std::any_of(built.begin(), built.end(),
+                                            [&](const std::unique_ptr<GroupRuntime> &group)
+                                            {
+                                                return group->name == primaryName;
+                                            });
 
     if (!preferredPresent)
+    {
         primaryName = built.front()->name;
+    }
 
     std::vector<uint32_t> usedKeys;
 
@@ -678,13 +696,12 @@ bool ECAdapter::buildGroups(std::string &error)
         group->primary = group->name == primaryName;
         group->key = interfaceGroupKey(interface_name, group->name);
 
-        if (std::find(usedKeys.begin(), usedKeys.end(), group->key)
-            != usedKeys.end())
+        if (std::find(usedKeys.begin(), usedKeys.end(), group->key) != usedKeys.end())
         {
-            error = "duplicate IPC key for device group '" + group->name
-                    + "'";
+            error = "duplicate IPC key for device group '" + group->name + "'";
             return false;
         }
+
         usedKeys.push_back(group->key);
     }
 
@@ -707,14 +724,13 @@ bool ECAdapter::createGroupIpc(GroupRuntime &group, std::string &error)
         return false;
     }
 
-    group.rwMem = std::make_unique<GCMServerRWMem>(
-        static_cast<key_t>(group.key), config);
+    group.rwMem = std::make_unique<GCMServerRWMem>(static_cast<key_t>(group.key), config);
 
     if (!group.rwMem->open(true))
     {
         group.rwMem.reset();
-        error = "cannot create the IPC segment for device group '"
-                + group.name + "' (key 0x" + toHex32(group.key) + ")";
+        error = "cannot create the IPC segment for device group '" + group.name + "' (key 0x" +
+                toHex32(group.key) + ")";
         return false;
     }
 
@@ -739,15 +755,13 @@ bool ECAdapter::createGroupIpc(GroupRuntime &group, std::string &error)
 
     if (!group.rwMem->publishLayout(layout))
     {
-        error = "cannot publish the slave layout for device group '"
-                + group.name + "'";
+        error = "cannot publish the slave layout for device group '" + group.name + "'";
         group.rwMem->close();
         group.rwMem.reset();
         return false;
     }
 
-    const GCMServerRWMem::LayoutDescription description =
-        group.rwMem->describe();
+    const GCMServerRWMem::LayoutDescription description = group.rwMem->describe();
 
     dexrobot::ipc::SegmentDescriptor descriptor;
     descriptor.set_layout_version(description.layoutVersion);
@@ -762,11 +776,9 @@ bool ECAdapter::createGroupIpc(GroupRuntime &group, std::string &error)
 
     auto *configOut = descriptor.mutable_config();
     configOut->set_pdo_queue_depth(description.config.pdoQueueDepth);
-    configOut->set_pdo_output_queue_depth(
-        description.config.pdoOutputQueueDepth);
+    configOut->set_pdo_output_queue_depth(description.config.pdoOutputQueueDepth);
     configOut->set_sdo_queue_depth(description.config.sdoQueueDepth);
-    configOut->set_sdo_response_queue_depth(
-        description.config.sdoResponseQueueDepth);
+    configOut->set_sdo_response_queue_depth(description.config.sdoResponseQueueDepth);
     configOut->set_max_slaves(description.config.maxSlaves);
     configOut->set_pdo_input_bytes(description.config.pdoInputBytes);
     configOut->set_pdo_output_bytes(description.config.pdoOutputBytes);
@@ -797,9 +809,12 @@ bool ECAdapter::createGroupIpc(GroupRuntime &group, std::string &error)
         entry->set_product_id(slave.productId);
         entry->set_revision(slave.revision);
 
-        const auto infoIt = std::find_if(
-            slaves.begin(), slaves.end(),
-            [&](const EcSlaveInfo &info) { return info.slave == slave.slave; });
+        const auto infoIt = std::find_if(slaves.begin(), slaves.end(),
+                                         [&](const EcSlaveInfo &info)
+                                         {
+                                             return info.slave == slave.slave;
+                                         });
+
         if (infoIt != slaves.end())
         {
             entry->set_device_type(infoIt->deviceType);
@@ -812,22 +827,19 @@ bool ECAdapter::createGroupIpc(GroupRuntime &group, std::string &error)
     }
 
     std::string payload;
-    if (!descriptor.SerializeToString(&payload)
-        || !group.rwMem->publishDescriptor(payload.data(), payload.size()))
+    if (!descriptor.SerializeToString(&payload) ||
+        !group.rwMem->publishDescriptor(payload.data(), payload.size()))
     {
-        error = "cannot publish the descriptor for device group '"
-                + group.name + "'";
+        error = "cannot publish the descriptor for device group '" + group.name + "'";
         group.rwMem->close();
         group.rwMem.reset();
         return false;
     }
 
     group.publishWarned = false;
-    startDebug("device group '" + group.name + "' segment key="
-               + toHex32(group.key) + " slaves="
-               + std::to_string(group.members.size()) + " I="
-               + std::to_string(group.inputBytes) + " O="
-               + std::to_string(group.outputBytes));
+    startDebug("device group '" + group.name + "' segment key=" + toHex32(group.key) + " slaves=" +
+               std::to_string(group.members.size()) + " I=" + std::to_string(group.inputBytes) +
+               " O=" + std::to_string(group.outputBytes));
     return true;
 }
 
@@ -840,13 +852,13 @@ void ECAdapter::collectScannedSlaves(const int slaveCount)
         const ec_slavet &sl = bus.ctx.slavelist[s];
 
         EcSlaveInfo info;
-        info.slave     = static_cast<uint8_t>(s);
-        info.name      = sl.name;
-        info.vendorId  = sl.eep_man;
+        info.slave = static_cast<uint8_t>(s);
+        info.name = sl.name;
+        info.vendorId = sl.eep_man;
         info.productId = sl.eep_id;
-        info.inBytes   = static_cast<uint16_t>(sl.Ibytes);
-        info.outBytes  = static_cast<uint16_t>(sl.Obytes);
-        info.op        = false;
+        info.inBytes = static_cast<uint16_t>(sl.Ibytes);
+        info.outBytes = static_cast<uint16_t>(sl.Obytes);
+        info.op = false;
 
         bus.ctx.slavelist[s].group = 0;
         slaves.push_back(std::move(info));
@@ -861,8 +873,8 @@ bool ECAdapter::configureBusToOp(std::string &error)
         for (int s = 1; s <= bus.ctx.slavecount; ++s)
         {
             const ec_slavet &sl = bus.ctx.slavelist[s];
-            if (sl.mbx_l >= EC_MBX_MINSIZE
-                && ecx_slavembxcyclic(&bus.ctx, static_cast<uint16_t>(s)) > 0)
+            if (sl.mbx_l >= EC_MBX_MINSIZE &&
+                ecx_slavembxcyclic(&bus.ctx, static_cast<uint16_t>(s)) > 0)
             {
                 ++cyclicSlaves;
             }
@@ -870,10 +882,10 @@ bool ECAdapter::configureBusToOp(std::string &error)
     }
 
     sdoCyclicActive.store(cyclicSlaves > 0, std::memory_order_relaxed);
-    startDebug("cyclic mailbox slaves=" + std::to_string(cyclicSlaves)
-               + " opsPerCycle=" + std::to_string(cfg.sdoMailboxOpsPerCycle)
-               + " guardUs=" + std::to_string(cfg.sdoMailboxGuardUs)
-               + " cyclicTimeoutUs=" + std::to_string(cfg.sdoCyclicTimeoutUs));
+    startDebug("cyclic mailbox slaves=" + std::to_string(cyclicSlaves) +
+               " opsPerCycle=" + std::to_string(cfg.sdoMailboxOpsPerCycle) +
+               " guardUs=" + std::to_string(cfg.sdoMailboxGuardUs) +
+               " cyclicTimeoutUs=" + std::to_string(cfg.sdoCyclicTimeoutUs));
 
     if (cfg.dcSync)
     {
@@ -886,7 +898,9 @@ bool ECAdapter::configureBusToOp(std::string &error)
             constexpr int32_t SYNC_SHIFT_NS = 200000;
             const ec_slavet &sl = bus.ctx.slavelist[info.slave];
             if (!sl.hasdc)
+            {
                 continue;
+            }
 
             ecx_dcsync0(&bus.ctx, info.slave, TRUE, cycleNs, SYNC_SHIFT_NS);
         }
@@ -897,9 +911,13 @@ bool ECAdapter::configureBusToOp(std::string &error)
     {
         error = stateError.message;
         if (!stateError.detail.empty())
+        {
             error += ": " + stateError.detail;
+        }
+
         return false;
     }
+
     startDebug("SAFE_OP reached");
 
     ecx_send_processdata(&bus.ctx);
@@ -915,27 +933,25 @@ bool ECAdapter::configureBusToOp(std::string &error)
 
         ecx_send_processdata(&bus.ctx);
         const int wkc = ecx_receive_processdata(&bus.ctx, EC_TIMEOUTRET);
-        runtime.lastWkc.store(static_cast<uint16_t>(wkc < 0 ? 0 : wkc),
-                              std::memory_order_relaxed);
+        runtime.lastWkc.store(static_cast<uint16_t>(wkc < 0 ? 0 : wkc), std::memory_order_relaxed);
 
         ecx_readstate(&bus.ctx);
 
         allOp = true;
         for (int s = 1; s <= bus.ctx.slavecount; ++s)
         {
-            allOp = allOp
-                    && ((bus.ctx.slavelist[s].state & 0x0F)
-                        == EC_STATE_OPERATIONAL);
+            allOp = allOp && ((bus.ctx.slavelist[s].state & 0x0F) == EC_STATE_OPERATIONAL);
         }
 
         for (EcSlaveInfo &info : slaves)
         {
-            info.op = ((bus.ctx.slavelist[info.slave].state & 0x0F)
-                       == EC_STATE_OPERATIONAL);
+            info.op = ((bus.ctx.slavelist[info.slave].state & 0x0F) == EC_STATE_OPERATIONAL);
         }
 
         if (allOp)
+        {
             break;
+        }
 
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
@@ -954,13 +970,11 @@ bool ECAdapter::activateGroups(std::string &error)
     for (auto &group : groups)
     {
         const auto description = group->rwMem->describe();
-        if (registry == nullptr
-            || !registry->publish(interfaceGroupName(interface_name, group->name), group->key,
-                                  group->rwMem->segmentSize(),
-                                  description.layoutVersion))
+        if (registry == nullptr ||
+            !registry->publish(interfaceGroupName(interface_name, group->name), group->key,
+                               group->rwMem->segmentSize(), description.layoutVersion))
         {
-            error = "cannot publish device group '" + group->name
-                    + "' to the registry";
+            error = "cannot publish device group '" + group->name + "' to the registry";
             return false;
         }
     }
@@ -973,8 +987,8 @@ bool ECAdapter::activateGroups(std::string &error)
         }
         catch (const std::system_error &e)
         {
-            error = "cannot start the SDO worker for device group '"
-                    + group->name + "': " + e.what();
+            error =
+                "cannot start the SDO worker for device group '" + group->name + "': " + e.what();
             return false;
         }
     }
@@ -989,32 +1003,38 @@ bool ECAdapter::initializeGroups(std::string &error)
     const int mapSize = ecx_config_map_group(&bus.ctx, bus.ioMap, 0);
     if (mapSize <= 0 || mapSize > static_cast<int>(sizeof(bus.ioMap)))
     {
-        error = "ecx_config_map_group failed (size="
-                + std::to_string(mapSize) + ")";
+        error = "ecx_config_map_group failed (size=" + std::to_string(mapSize) + ")";
         return false;
     }
 
-    bus.expectedWkc = static_cast<uint16_t>(
-        bus.ctx.grouplist[0].outputsWKC * 2 + bus.ctx.grouplist[0].inputsWKC);
-    startDebug("config_map ok, expectedWkc="
-               + std::to_string(bus.expectedWkc));
+    bus.expectedWkc =
+        static_cast<uint16_t>(bus.ctx.grouplist[0].outputsWKC * 2 + bus.ctx.grouplist[0].inputsWKC);
+    startDebug("config_map ok, expectedWkc=" + std::to_string(bus.expectedWkc));
 
     if (!buildGroups(error))
+    {
         return false;
+    }
 
     startDebug("device groups: " + std::to_string(groups.size()));
 
     for (auto &group : groups)
     {
         if (!createGroupIpc(*group, error))
+        {
             return false;
+        }
     }
 
     if (!configureBusToOp(error))
+    {
         return false;
+    }
 
     if (!activateGroups(error))
+    {
         return false;
+    }
 
     startDebug("device groups active: " + std::to_string(groups.size()));
     return true;
@@ -1028,7 +1048,9 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
 
     std::vector<std::unique_ptr<GroupRuntime>> oldGroups = std::move(groups);
     for (auto &group : oldGroups)
+    {
         stopGroupSdo(*group);
+    }
 
     slaves.clear();
 
@@ -1039,7 +1061,7 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
     }
 
     const int slaveCount = ecx_config_init(&bus.ctx);
-    busQueuesInitialized = true;   // ecx_init_context() ran inside it
+    busQueuesInitialized = true; // ecx_init_context() ran inside it
     if (slaveCount <= 0)
     {
         error = "ecx_config_init failed after topology change";
@@ -1055,26 +1077,29 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
 
     if (!deviceValidation(bus))
     {
-        error = deviceValidationError.empty()
-                    ? "device validation failed after topology change"
-                    : deviceValidationError;
+        error = deviceValidationError.empty() ? "device validation failed after topology change"
+                                              : deviceValidationError;
         return false;
     }
+
     // ScanResult::Incomplete is acceptable here: build the present groups.
 
     const int mapSize = ecx_config_map_group(&bus.ctx, bus.ioMap, 0);
     if (mapSize <= 0 || mapSize > static_cast<int>(sizeof(bus.ioMap)))
     {
-        error = "ecx_config_map_group failed after topology change (size="
-                + std::to_string(mapSize) + ")";
+        error =
+            "ecx_config_map_group failed after topology change (size=" + std::to_string(mapSize) +
+            ")";
         return false;
     }
 
-    bus.expectedWkc = static_cast<uint16_t>(
-        bus.ctx.grouplist[0].outputsWKC * 2 + bus.ctx.grouplist[0].inputsWKC);
+    bus.expectedWkc =
+        static_cast<uint16_t>(bus.ctx.grouplist[0].outputsWKC * 2 + bus.ctx.grouplist[0].inputsWKC);
 
     if (!buildGroups(error))
+    {
         return false;
+    }
 
     std::vector<bool> reused(groups.size(), false);
 
@@ -1086,33 +1111,30 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
     {
         GroupRuntime &fresh = *groups[i];
 
-        auto oldIt = std::find_if(
-            oldGroups.begin(), oldGroups.end(),
-            [&](const std::unique_ptr<GroupRuntime> &old)
-            {
-                return old != nullptr && old->name == fresh.name;
-            });
+        auto oldIt = std::find_if(oldGroups.begin(), oldGroups.end(),
+                                  [&](const std::unique_ptr<GroupRuntime> &old)
+                                  {
+                                      return old != nullptr && old->name == fresh.name;
+                                  });
 
         if (oldIt == oldGroups.end())
+        {
             continue;
+        }
 
         GroupRuntime &old = **oldIt;
 
         const bool identical =
-            old.key == fresh.key
-            && old.inputBytes == fresh.inputBytes
-            && old.outputBytes == fresh.outputBytes
-            && old.identitySignature == fresh.identitySignature
-            && old.members.size() == fresh.members.size()
-            && std::equal(
-                   old.members.begin(), old.members.end(),
-                   fresh.members.begin(),
-                   [](const GroupSlave &a, const GroupSlave &b)
-                   {
-                       return a.slave == b.slave
-                              && a.inputOffset == b.inputOffset
-                              && a.outputOffset == b.outputOffset;
-                   });
+            old.key == fresh.key && old.inputBytes == fresh.inputBytes &&
+            old.outputBytes == fresh.outputBytes &&
+            old.identitySignature == fresh.identitySignature &&
+            old.members.size() == fresh.members.size() &&
+            std::equal(old.members.begin(), old.members.end(), fresh.members.begin(),
+                       [](const GroupSlave &a, const GroupSlave &b)
+                       {
+                           return a.slave == b.slave && a.inputOffset == b.inputOffset &&
+                                  a.outputOffset == b.outputOffset;
+                       });
 
         if (identical && old.rwMem != nullptr)
         {
@@ -1126,7 +1148,9 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
         else
         {
             if (registry != nullptr)
+            {
                 registry->remove(interfaceGroupName(interface_name, old.name));
+            }
 
             if (old.rwMem != nullptr)
             {
@@ -1142,7 +1166,9 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
     for (auto &old : oldGroups)
     {
         if (registry != nullptr)
+        {
             registry->remove(interfaceGroupName(interface_name, old->name));
+        }
 
         if (old->rwMem != nullptr)
         {
@@ -1150,17 +1176,22 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
             old->rwMem.reset();
         }
     }
+
     oldGroups.clear();
 
     // Phase 2: create the segments that could not be reused.
     for (size_t i = 0; i < groups.size(); ++i)
     {
         if (!reused[i] && !createGroupIpc(*groups[i], error))
+        {
             return false;
+        }
     }
 
     if (!configureBusToOp(error))
+    {
         return false;
+    }
 
     for (size_t i = 0; i < groups.size(); ++i)
     {
@@ -1169,13 +1200,11 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
         if (!reused[i])
         {
             const auto description = group.rwMem->describe();
-            if (registry == nullptr
-                || !registry->publish(interfaceGroupName(interface_name, group.name), group.key,
-                                      group.rwMem->segmentSize(),
-                                      description.layoutVersion))
+            if (registry == nullptr ||
+                !registry->publish(interfaceGroupName(interface_name, group.name), group.key,
+                                   group.rwMem->segmentSize(), description.layoutVersion))
             {
-                error = "cannot publish device group '" + group.name
-                        + "' to the registry";
+                error = "cannot publish device group '" + group.name + "' to the registry";
                 return false;
             }
         }
@@ -1186,17 +1215,18 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
         }
         catch (const std::system_error &e)
         {
-            error = "cannot start the SDO worker for device group '"
-                    + group.name + "': " + e.what();
+            error =
+                "cannot start the SDO worker for device group '" + group.name + "': " + e.what();
             return false;
         }
     }
 
     if (listenEnabled.load(std::memory_order_relaxed))
+    {
         startListen();
+    }
 
-    startDebug("live topology update: " + std::to_string(groups.size())
-               + " group(s) active");
+    startDebug("live topology update: " + std::to_string(groups.size()) + " group(s) active");
     return true;
 }
 
@@ -1211,11 +1241,13 @@ bool ECAdapter::loadDeviceValidationConfig(std::string &error)
 
     IniConfig ini;
     if (!loadConfigIni(ipcConfigPath, ini, error))
+    {
         return false;
+    }
 
     uint32_t strictSlave = 1;
-    if (ini.has("global", "strict_slave_mode")
-        && !ini.getUInt("global", "strict_slave_mode", strictSlave, error))
+    if (ini.has("global", "strict_slave_mode") &&
+        !ini.getUInt("global", "strict_slave_mode", strictSlave, error))
     {
         return false;
     }
@@ -1228,14 +1260,13 @@ bool ECAdapter::loadDeviceValidationConfig(std::string &error)
 
     cfg.strictSlaveMode = strictSlave != 0;
 
-    startDebug(std::string("device validation: strict_slave_mode=")
-               + (cfg.strictSlaveMode ? "1" : "0"));
+    startDebug(std::string("device validation: strict_slave_mode=") +
+               (cfg.strictSlaveMode ? "1" : "0"));
 
     const bool manifestConfigured = ini.has("global", "device_config");
 
     std::string manifestPath = DEFAULT_DEVICE_CONFIG_PATH;
-    if (manifestConfigured
-        && !ini.getString("global", "device_config", manifestPath, error))
+    if (manifestConfigured && !ini.getString("global", "device_config", manifestPath, error))
     {
         return false;
     }
@@ -1249,6 +1280,7 @@ bool ECAdapter::loadDeviceValidationConfig(std::string &error)
             error = "[global] strict_slave_mode=1 requires device_config";
             return false;
         }
+
         return true;
     }
 
@@ -1256,15 +1288,22 @@ bool ECAdapter::loadDeviceValidationConfig(std::string &error)
     // Retain existing working-directory paths, but support launching from
     // elsewhere when the inventory is beside the explicitly selected INI.
     const std::filesystem::path inventory(manifestPath);
-    if (inventory.is_relative() && !std::filesystem::exists(inventory)) {
-        const std::filesystem::path configFile(ipcConfigPath.empty()
-            ? DEFAULT_IPC_CONFIG_PATH : ipcConfigPath);
+    if (inventory.is_relative() && !std::filesystem::exists(inventory))
+    {
+        const std::filesystem::path configFile(ipcConfigPath.empty() ? DEFAULT_IPC_CONFIG_PATH
+                                                                     : ipcConfigPath);
         auto candidate = configFile.parent_path() / inventory;
         if (!std::filesystem::exists(candidate) && inventory.parent_path() == "config")
+        {
             candidate = configFile.parent_path() / inventory.filename();
+        }
+
         if (std::filesystem::exists(candidate))
+        {
             manifestPath = std::filesystem::absolute(candidate).string();
+        }
     }
+
 #endif
     std::string loadError;
     if (!deviceManifest.load(manifestPath, loadError))
@@ -1284,9 +1323,9 @@ bool ECAdapter::loadDeviceValidationConfig(std::string &error)
         }
         else
         {
-            startDebug("device manifest '" + manifestPath
-                       + "' not loaded: " + loadError);
+            startDebug("device manifest '" + manifestPath + "' not loaded: " + loadError);
         }
+
         return true;
     }
 
@@ -1296,27 +1335,27 @@ bool ECAdapter::loadDeviceValidationConfig(std::string &error)
     for (const DeviceGroup &group : deviceManifest.groups())
     {
         if (group.enabled)
+        {
             ++enabledGroups;
+        }
 
-        startDebug("device manifest '" + group.name + "': "
-                   + (group.enabled ? "enabled" : "disabled")
-                   + ", strict_complete="
-                   + (group.strictComplete ? "true" : "false")
-                   + ", expects " + std::to_string(group.totalSlaves())
-                   + " slave(s)");
+        startDebug("device manifest '" + group.name +
+                   "': " + (group.enabled ? "enabled" : "disabled") +
+                   ", strict_complete=" + (group.strictComplete ? "true" : "false") + ", expects " +
+                   std::to_string(group.totalSlaves()) + " slave(s)");
     }
 
     if (cfg.strictSlaveMode && enabledGroups == 0)
     {
         error = "[global] strict_slave_mode=1 but no device group is enabled "
-                "in '" + manifestPath + "'";
+                "in '" +
+                manifestPath + "'";
         return false;
     }
 
-    startDebug("device manifest: "
-               + std::to_string(deviceManifest.groups().size())
-               + " group(s), " + std::to_string(enabledGroups)
-               + " enabled from '" + manifestPath + "'");
+    startDebug("device manifest: " + std::to_string(deviceManifest.groups().size()) +
+               " group(s), " + std::to_string(enabledGroups) + " enabled from '" + manifestPath +
+               "'");
     return true;
 }
 
@@ -1325,8 +1364,7 @@ bool ECAdapter::cyclicMailboxActive() const noexcept
     return sdoCyclicActive.load(std::memory_order_relaxed);
 }
 
-void ECAdapter::serviceSdoMailbox(
-    const std::chrono::steady_clock::time_point cycleEnd)
+void ECAdapter::serviceSdoMailbox(const std::chrono::steady_clock::time_point cycleEnd)
 {
     // Called by the PDO thread with the bus locked, immediately after
     // ecx_receive_processdata(), so the mailbox-status bytes in the process
@@ -1334,7 +1372,9 @@ void ECAdapter::serviceSdoMailbox(
     // the SDO request/response (and any unsolicited CoE traffic) in bounded
     // steps instead of letting SDO threads issue datagrams of their own.
     if (!cyclicMailboxActive())
+    {
         return;
+    }
 
     const auto guard = std::chrono::microseconds(cfg.sdoMailboxGuardUs);
 
@@ -1342,8 +1382,9 @@ void ECAdapter::serviceSdoMailbox(
     {
         // A late PDO exchange must not starve an already waiting SDO.
         // Guarantee one bounded handler call, then respect the normal guard.
-        if (std::chrono::steady_clock::now() + guard >= cycleEnd
-            && (op != 0 || mailboxRequests.load(std::memory_order_relaxed) == 0)) {
+        if (std::chrono::steady_clock::now() + guard >= cycleEnd &&
+            (op != 0 || mailboxRequests.load(std::memory_order_relaxed) == 0))
+        {
             mailboxServiceSkipped.fetch_add(1, std::memory_order_relaxed);
             break;
         }
@@ -1357,7 +1398,9 @@ void ECAdapter::applyPdoOutputs(GroupRuntime &group)
 {
     GCMServerRWMem *rw = group.rwMem.get();
     if (rw == nullptr || !rw->isOpen())
+    {
         return;
+    }
 
     GCMServerRWMem::PdoOutputFrame frame;
 
@@ -1366,73 +1409,69 @@ void ECAdapter::applyPdoOutputs(GroupRuntime &group)
     for (int applied = 0; applied < 64 && rw->readPdoOutput(frame); ++applied)
     {
         if (frame.outputLength == 0)
+        {
             continue;
+        }
 
         for (const GroupSlave &member : group.members)
         {
-            if (frame.slaveMask != 0 && member.slave <= 64
-                && (frame.slaveMask
-                    & (uint64_t{1} << (member.slave - 1))) == 0)
+            if (frame.slaveMask != 0 && member.slave <= 64 &&
+                (frame.slaveMask & (uint64_t{1} << (member.slave - 1))) == 0)
             {
                 continue;
             }
 
             ec_slavet &sl = bus.ctx.slavelist[member.slave];
             if (sl.outputs == nullptr || sl.Obytes == 0)
-                continue;
-
-            if (static_cast<uint32_t>(member.outputOffset) + sl.Obytes
-                > frame.outputLength)
             {
                 continue;
             }
 
-            std::memcpy(sl.outputs, frame.outputs + member.outputOffset,
-                        sl.Obytes);
+            if (static_cast<uint32_t>(member.outputOffset) + sl.Obytes > frame.outputLength)
+            {
+                continue;
+            }
+
+            std::memcpy(sl.outputs, frame.outputs + member.outputOffset, sl.Obytes);
         }
     }
 }
 
-void ECAdapter::publishGroupPdo(GroupRuntime &group, const int wkc,
-                                const int64_t timestampUs)
+void ECAdapter::publishGroupPdo(GroupRuntime &group, const int wkc, const int64_t timestampUs)
 {
     GCMServerRWMem *rw = group.rwMem.get();
     if (rw == nullptr || !rw->isOpen())
+    {
         return;
+    }
 
     for (const GroupSlave &member : group.members)
     {
         const ec_slavet &sl = bus.ctx.slavelist[member.slave];
 
-        if (sl.inputs != nullptr && sl.Ibytes > 0
-            && static_cast<size_t>(member.inputOffset) + sl.Ibytes
-                   <= group.inputImage.size())
+        if (sl.inputs != nullptr && sl.Ibytes > 0 &&
+            static_cast<size_t>(member.inputOffset) + sl.Ibytes <= group.inputImage.size())
         {
-            std::memcpy(group.inputImage.data() + member.inputOffset,
-                        sl.inputs, sl.Ibytes);
+            std::memcpy(group.inputImage.data() + member.inputOffset, sl.inputs, sl.Ibytes);
         }
 
-        if (sl.outputs != nullptr && sl.Obytes > 0
-            && static_cast<size_t>(member.outputOffset) + sl.Obytes
-                   <= group.outputImage.size())
+        if (sl.outputs != nullptr && sl.Obytes > 0 &&
+            static_cast<size_t>(member.outputOffset) + sl.Obytes <= group.outputImage.size())
         {
-            std::memcpy(group.outputImage.data() + member.outputOffset,
-                        sl.outputs, sl.Obytes);
+            std::memcpy(group.outputImage.data() + member.outputOffset, sl.outputs, sl.Obytes);
         }
     }
 
-    if (!rw->publishPdo(timestampUs,
-                        wkc < 0 ? 0u : static_cast<uint32_t>(wkc),
-                        group.inputImage.data(), group.inputBytes,
-                        group.outputImage.data(), group.outputBytes)
-        && !group.publishWarned)
+    if (!rw->publishPdo(timestampUs, wkc < 0 ? 0u : static_cast<uint32_t>(wkc),
+                        group.inputImage.data(), group.inputBytes, group.outputImage.data(),
+                        group.outputBytes) &&
+        !group.publishWarned)
     {
         group.publishWarned = true;
         std::fprintf(stderr,
                      "PDO frame not published for device group '%s': "
                      "I=%u O=%u\n",
-                     group.name.c_str(),
-                     static_cast<unsigned>(group.inputBytes),
+                     group.name.c_str(), static_cast<unsigned>(group.inputBytes),
                      static_cast<unsigned>(group.outputBytes));
     }
 }
@@ -1440,14 +1479,22 @@ void ECAdapter::publishGroupPdo(GroupRuntime &group, const int wkc,
 void ECAdapter::startGroupSdo(GroupRuntime &group)
 {
     if (group.sdoRunning.exchange(true, std::memory_order_relaxed))
+    {
         return;
+    }
 
     if (group.sdoThread.joinable())
+    {
         group.sdoThread.join();
+    }
 
     try
     {
-        group.sdoThread = std::thread([this, &group] { sdoProc(group); });
+        group.sdoThread = std::thread(
+            [this, &group]
+            {
+                sdoProc(group);
+            });
     }
     catch (...)
     {
@@ -1461,7 +1508,9 @@ void ECAdapter::stopGroupSdo(GroupRuntime &group)
     group.sdoRunning.store(false, std::memory_order_relaxed);
 
     if (group.sdoThread.joinable())
+    {
         group.sdoThread.join();
+    }
 }
 
 void ECAdapter::sdoProc(GroupRuntime &group)
@@ -1489,32 +1538,28 @@ void ECAdapter::sdoProc(GroupRuntime &group)
             {
                 GCMServerRWMem::SdoResponse response;
                 response.requestSequence = sequence;
-                response.slave           = request.slave;
-                response.index           = request.index;
-                response.subindex        = request.subindex;
-                response.read            = request.read;
+                response.slave = request.slave;
+                response.index = request.index;
+                response.subindex = request.subindex;
+                response.read = request.read;
 
                 int32_t status = -1;
                 int32_t native = 0;
 
-                const bool member = std::any_of(
-                    group.members.begin(), group.members.end(),
-                    [&](const GroupSlave &entry)
-                    {
-                        return entry.slave == request.slave;
-                    });
+                const bool member = std::any_of(group.members.begin(), group.members.end(),
+                                                [&](const GroupSlave &entry)
+                                                {
+                                                    return entry.slave == request.slave;
+                                                });
 
                 const ec_slavet *slave = nullptr;
-                if (member && request.slave >= 1
-                    && request.slave <= bus.ctx.slavecount)
+                if (member && request.slave >= 1 && request.slave <= bus.ctx.slavecount)
                 {
                     slave = &bus.ctx.slavelist[request.slave];
                 }
 
-                if (slave == nullptr
-                    || request.dataLength
-                           > GCMServerRWMem::MAX_SDO_DATA_BYTES
-                    || slave->mbx_l < EC_MBX_MINSIZE)
+                if (slave == nullptr || request.dataLength > GCMServerRWMem::MAX_SDO_DATA_BYTES ||
+                    slave->mbx_l < EC_MBX_MINSIZE)
                 {
                     native = -EINVAL;
                 }
@@ -1523,14 +1568,12 @@ void ECAdapter::sdoProc(GroupRuntime &group)
                     // With the cyclic mailbox transport the PDO thread owns
                     // the bus and feeds this call through ecx_mbxhandler();
                     // the SDO thread only waits on the mailbox queue.
-                    const bool cyclic =
-                        cyclicMailboxActive()
-                        && slave->mbxhandlerstate == ECT_MBXH_CYCLIC
-                        && runtime.running.load(std::memory_order_relaxed);
+                    const bool cyclic = cyclicMailboxActive() &&
+                                        slave->mbxhandlerstate == ECT_MBXH_CYCLIC &&
+                                        runtime.running.load(std::memory_order_relaxed);
 
-                    const auto timeoutUs = static_cast<int>(
-                        cyclic ? cfg.sdoCyclicTimeoutUs
-                               : cfg.sdoBlockingTimeoutUs);
+                    const auto timeoutUs = static_cast<int>(cyclic ? cfg.sdoCyclicTimeoutUs
+                                                                   : cfg.sdoBlockingTimeoutUs);
 
                     const auto serviceBefore = mailboxServiceCalls.load();
                     const auto skippedBefore = mailboxServiceSkipped.load();
@@ -1540,29 +1583,24 @@ void ECAdapter::sdoProc(GroupRuntime &group)
                     {
                         if (request.read != 0)
                         {
-                            int size = static_cast<int>(
-                                GCMServerRWMem::MAX_SDO_DATA_BYTES);
+                            int size = static_cast<int>(GCMServerRWMem::MAX_SDO_DATA_BYTES);
                             const int32_t rc = ecx_SDOread(
-                                &bus.ctx, request.slave, request.index,
-                                request.subindex,
-                                request.completeAccess != 0, &size,
-                                response.data, timeoutUs);
+                                &bus.ctx, request.slave, request.index, request.subindex,
+                                request.completeAccess != 0, &size, response.data, timeoutUs);
                             if (rc > 0)
                             {
                                 status = 1;
-                                response.dataLength =
-                                    static_cast<uint16_t>(std::min(
-                                        size, static_cast<int>(
-                                            GCMServerRWMem::MAX_SDO_DATA_BYTES)));
+                                response.dataLength = static_cast<uint16_t>(std::min(
+                                    size, static_cast<int>(GCMServerRWMem::MAX_SDO_DATA_BYTES)));
                             }
+
                             return rc;
                         }
 
-                        const int32_t rc = ecx_SDOwrite(
-                            &bus.ctx, request.slave, request.index,
-                            request.subindex,
-                            request.completeAccess != 0,
-                            request.dataLength, request.data, timeoutUs);
+                        const int32_t rc =
+                            ecx_SDOwrite(&bus.ctx, request.slave, request.index, request.subindex,
+                                         request.completeAccess != 0, request.dataLength,
+                                         request.data, timeoutUs);
                         status = rc > 0 ? 1 : -1;
                         return rc;
                     };
@@ -1579,27 +1617,25 @@ void ECAdapter::sdoProc(GroupRuntime &group)
                         native = transfer();
                     }
 
-                    startDebug(
-                        std::string("SDO ")
-                        + (request.read ? "read" : "write")
-                        + " group='" + group.name + "'"
-                        + " seq=" + std::to_string(sequence)
-                        + (cyclic ? " cyclic" : " blocking")
-                        + " object=" + std::to_string(request.index) + ":" + std::to_string(request.subindex)
-                        + " mailboxCalls=" + std::to_string(mailboxServiceCalls.load() - serviceBefore)
-                        + " mailboxSkipped=" + std::to_string(mailboxServiceSkipped.load() - skippedBefore)
-                        + " native=" + std::to_string(native)
-                        + " elapsedUs=" + std::to_string(
-                              std::chrono::duration_cast<std::chrono::microseconds>(
-                                  std::chrono::steady_clock::now() - t0).count()));
+                    startDebug(std::string("SDO ") + (request.read ? "read" : "write") +
+                               " group='" + group.name + "'" + " seq=" + std::to_string(sequence) +
+                               (cyclic ? " cyclic" : " blocking") +
+                               " object=" + std::to_string(request.index) + ":" +
+                               std::to_string(request.subindex) + " mailboxCalls=" +
+                               std::to_string(mailboxServiceCalls.load() - serviceBefore) +
+                               " mailboxSkipped=" +
+                               std::to_string(mailboxServiceSkipped.load() - skippedBefore) +
+                               " native=" + std::to_string(native) + " elapsedUs=" +
+                               std::to_string(std::chrono::duration_cast<std::chrono::microseconds>(
+                                                  std::chrono::steady_clock::now() - t0)
+                                                  .count()));
                 }
 
-                response.status      = status;
-                response.nativeCode  = native;
-                response.timestampUs =
-                    std::chrono::duration_cast<std::chrono::microseconds>(
-                        std::chrono::steady_clock::now().time_since_epoch())
-                        .count();
+                response.status = status;
+                response.nativeCode = native;
+                response.timestampUs = std::chrono::duration_cast<std::chrono::microseconds>(
+                                           std::chrono::steady_clock::now().time_since_epoch())
+                                           .count();
 
                 rw->publishSdoResponse(response);
                 rw->completeSdo(sequence, status, native);
@@ -1608,144 +1644,175 @@ void ECAdapter::sdoProc(GroupRuntime &group)
         }
 
         if (!handled)
+        {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
     }
 }
 
-int ECAdapter::foeHookTrampoline(const uint16_t slave, const int packetnumber,
-                                 const int datasize)
+int ECAdapter::foeHookTrampoline(const uint16_t slave, const int packetnumber, const int datasize)
 {
     ECAdapter *self = g_foeAdapter;
-    return self != nullptr
-               ? self->onFoeProgress(slave, packetnumber, datasize)
-               : 0;
+    return self != nullptr ? self->onFoeProgress(slave, packetnumber, datasize) : 0;
 }
 
-int ECAdapter::onFoeProgress(const uint16_t slave, const int packetnumber,
-                             const int datasize)
+int ECAdapter::onFoeProgress(const uint16_t slave, const int packetnumber, const int datasize)
 {
     (void)packetnumber;
 
     GCMServerRWMem *rw = activeFoe.rw;
-    if (rw == nullptr || activeFoe.totalBytes == 0
-        || slave != activeFoe.slave)
+    if (rw == nullptr || activeFoe.totalBytes == 0 || slave != activeFoe.slave)
     {
         return 0;
     }
 
     // SOEM passes the remaining byte count for a write ACK.
-    const uint64_t remaining =
-        datasize > 0 ? static_cast<uint64_t>(datasize) : 0;
-    uint64_t sent = activeFoe.totalBytes > remaining
-                        ? activeFoe.totalBytes - remaining
-                        : activeFoe.totalBytes;
+    const uint64_t remaining = datasize > 0 ? static_cast<uint64_t>(datasize) : 0;
+    uint64_t sent =
+        activeFoe.totalBytes > remaining ? activeFoe.totalBytes - remaining : activeFoe.totalBytes;
     if (sent > activeFoe.totalBytes)
+    {
         sent = activeFoe.totalBytes;
+    }
 
-    const uint32_t percent = static_cast<uint32_t>(
-        (sent * 100) / activeFoe.totalBytes);
+    const uint32_t percent = static_cast<uint32_t>((sent * 100) / activeFoe.totalBytes);
     if (percent <= activeFoe.percent)
+    {
         return 0;
+    }
 
     activeFoe.percent = percent;
     (void)rw->publishFoeProgress(activeFoe.sequence, percent, sent);
     return 0;
 }
 
-bool ECAdapter::processFoeRequest(GroupRuntime &group,
-                                  const grcm_foe_request &request,
+bool ECAdapter::processFoeRequest(GroupRuntime &group, const grcm_foe_request &request,
                                   const uint64_t sequence)
 {
     GCMServerRWMem *rw = group.rwMem.get();
     if (rw == nullptr)
+    {
         return false;
+    }
 
     const auto fail = [&](const int32_t native, const std::string &detail)
     {
-        (void)rw->completeFoe(sequence, GRCM_FOE_STATE_FAILED, -1, native,
-                              detail);
-        std::fprintf(stderr,
-                     "FoE failed for group '%s' slave %u: %s (native=%d)\n",
-                     group.name.c_str(), static_cast<unsigned>(request.slave),
-                     detail.c_str(), native);
+        (void)rw->completeFoe(sequence, GRCM_FOE_STATE_FAILED, -1, native, detail);
+        std::fprintf(stderr, "FoE failed for group '%s' slave %u: %s (native=%d)\n",
+                     group.name.c_str(), static_cast<unsigned>(request.slave), detail.c_str(),
+                     native);
         return false;
     };
 
-    const bool member = std::any_of(
-        group.members.begin(), group.members.end(),
-        [&](const GroupSlave &entry) { return entry.slave == request.slave; });
+    const bool member = std::any_of(group.members.begin(), group.members.end(),
+                                    [&](const GroupSlave &entry)
+                                    {
+                                        return entry.slave == request.slave;
+                                    });
+
     if (!member)
     {
-        return fail(-EINVAL,
-                    "slave " + std::to_string(request.slave)
-                        + " is not a member of group '" + group.name + "'");
+        return fail(-EINVAL, "slave " + std::to_string(request.slave) +
+                                 " is not a member of group '" + group.name + "'");
     }
 
     if (request.slave == 0 || request.slave > bus.ctx.slavecount)
+    {
         return fail(-EINVAL, "invalid slave index");
+    }
 
     ec_slavet &sl = bus.ctx.slavelist[request.slave];
     if (sl.mbx_l < EC_MBX_MINSIZE)
+    {
         return fail(-ENOTSUP, "slave has no usable mailbox");
+    }
 
-    const size_t pathLength =
-        boundedStrLen(request.source_path, sizeof(request.source_path));
+    const size_t pathLength = boundedStrLen(request.source_path, sizeof(request.source_path));
     if (pathLength == sizeof(request.source_path))
+    {
         return fail(-EINVAL, "FoE source path is not NUL-terminated");
+    }
 
     const std::string sourcePath(request.source_path, pathLength);
     if (!isAllowedFoeSource(request.source_kind, sourcePath.c_str()))
+    {
         return fail(-EACCES, "FoE source path is not allowed");
+    }
 
     if (!runtime.running.load(std::memory_order_relaxed))
+    {
         return fail(-ENOTCONN, "process data is not running");
+    }
 
     // A blocking FoE would hold the bus mutex across many mailbox exchanges
     // and stall PDO. Require the cyclic mailbox transport, which keeps the
     // PDO thread in control of the bus.
     if (!cyclicMailboxActive() || sl.mbxhandlerstate != ECT_MBXH_CYCLIC)
     {
-        return fail(-ENOTSUP,
-                    "FoE requires the cyclic mailbox transport "
-                    "(check [sdo] cyclic_mailbox)");
+        return fail(-ENOTSUP, "FoE requires the cyclic mailbox transport "
+                              "(check [sdo] cyclic_mailbox)");
     }
 
 #ifdef _WIN32
-    HANDLE file = CreateFileA(sourcePath.c_str(), GENERIC_READ, FILE_SHARE_READ,
-                              nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return fail(-EACCES, "cannot open FoE source");
+    HANDLE file = CreateFileA(sourcePath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                              OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        return fail(-EACCES, "cannot open FoE source");
+    }
+
     BY_HANDLE_FILE_INFORMATION info{};
     LARGE_INTEGER size{};
     if (!GetFileInformationByHandle(file, &info) ||
         (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) ||
-        !GetFileSizeEx(file, &size) || request.data_offset + request.data_length < request.data_offset ||
-        request.data_offset + request.data_length > static_cast<uint64_t>(size.QuadPart)) {
-        CloseHandle(file); return fail(-EINVAL, "invalid FoE source or range");
+        !GetFileSizeEx(file, &size) ||
+        request.data_offset + request.data_length < request.data_offset ||
+        request.data_offset + request.data_length > static_cast<uint64_t>(size.QuadPart))
+    {
+        CloseHandle(file);
+        return fail(-EINVAL, "invalid FoE source or range");
     }
-    SYSTEM_INFO systemInfo{}; GetSystemInfo(&systemInfo);
-    const uint64_t aligned = request.data_offset / systemInfo.dwAllocationGranularity * systemInfo.dwAllocationGranularity;
+
+    SYSTEM_INFO systemInfo{};
+    GetSystemInfo(&systemInfo);
+    const uint64_t aligned = request.data_offset / systemInfo.dwAllocationGranularity *
+                             systemInfo.dwAllocationGranularity;
     const size_t delta = static_cast<size_t>(request.data_offset - aligned);
     const size_t mapLength = static_cast<size_t>(request.data_length) + delta;
     HANDLE mapping = CreateFileMappingA(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
-    void *map = mapping ? MapViewOfFile(mapping, FILE_MAP_READ, DWORD(aligned >> 32), DWORD(aligned), mapLength) : nullptr;
-    if (mapping) CloseHandle(mapping);
+    void *map = mapping ? MapViewOfFile(mapping, FILE_MAP_READ, DWORD(aligned >> 32),
+                                        DWORD(aligned), mapLength)
+                        : nullptr;
+    if (mapping)
+    {
+        CloseHandle(mapping);
+    }
+
     CloseHandle(file);
-    if (!map) return fail(-ENOMEM, "cannot map FoE source");
+    if (!map)
+    {
+        return fail(-ENOMEM, "cannot map FoE source");
+    }
+
     const void *data = static_cast<const uint8_t *>(map) + delta;
 #else
     int flags = O_RDONLY | O_CLOEXEC;
     if (request.source_kind == GRCM_FOE_SOURCE_FILE)
+    {
         flags |= O_NOFOLLOW;
+    }
 
     const int fd = ::open(sourcePath.c_str(), flags);
     if (fd < 0)
     {
         const int err = errno;
-        return fail(-err, "cannot open FoE source '" + sourcePath + "': "
-                              + std::strerror(err));
+        return fail(-err, "cannot open FoE source '" + sourcePath + "': " + std::strerror(err));
     }
 
-    struct stat status {};
+    struct stat status
+    {
+    };
+
     if (::fstat(fd, &status) != 0)
     {
         const int err = errno;
@@ -1760,8 +1827,7 @@ bool ECAdapter::processFoeRequest(GroupRuntime &group,
     }
 
     const uint64_t end = request.data_offset + request.data_length;
-    if (end < request.data_offset
-        || end > static_cast<uint64_t>(status.st_size))
+    if (end < request.data_offset || end > static_cast<uint64_t>(status.st_size))
     {
         ::close(fd);
         return fail(-EINVAL, "FoE source is smaller than the requested range");
@@ -1777,11 +1843,9 @@ bool ECAdapter::processFoeRequest(GroupRuntime &group,
     const uint64_t page = static_cast<uint64_t>(pageSize);
     const uint64_t aligned = (request.data_offset / page) * page;
     const size_t delta = static_cast<size_t>(request.data_offset - aligned);
-    const size_t mapLength =
-        static_cast<size_t>(request.data_length) + delta;
+    const size_t mapLength = static_cast<size_t>(request.data_length) + delta;
 
-    void *map = ::mmap(nullptr, mapLength, PROT_READ, MAP_PRIVATE, fd,
-                       static_cast<off_t>(aligned));
+    void *map = ::mmap(nullptr, mapLength, PROT_READ, MAP_PRIVATE, fd, static_cast<off_t>(aligned));
     ::close(fd);
     if (map == MAP_FAILED)
     {
@@ -1792,8 +1856,7 @@ bool ECAdapter::processFoeRequest(GroupRuntime &group,
     const void *data = static_cast<const uint8_t *>(map) + delta;
 
 #endif
-    const size_t nameLength =
-        boundedStrLen(request.filename, sizeof(request.filename));
+    const size_t nameLength = boundedStrLen(request.filename, sizeof(request.filename));
     if (nameLength == sizeof(request.filename))
     {
         unmapFoe(map, mapLength);
@@ -1802,12 +1865,13 @@ bool ECAdapter::processFoeRequest(GroupRuntime &group,
 
     std::string filename(request.filename, nameLength);
     if (filename.empty())
+    {
         filename = GRCM_FOE_DEFAULT_FILENAME;
+    }
 
     std::unique_lock<std::mutex> foeLock(foeMtx);
 
-    if (!group.sdoRunning.load(std::memory_order_relaxed)
-        || stopRequestedNow())
+    if (!group.sdoRunning.load(std::memory_order_relaxed) || stopRequestedNow())
     {
         unmapFoe(map, mapLength);
         return fail(-ECANCELED, "FoE cancelled before it started");
@@ -1822,10 +1886,9 @@ bool ECAdapter::processFoeRequest(GroupRuntime &group,
     (void)rw->publishFoeProgress(sequence, 0, 0);
 
     g_foeAdapter = this;
-    const int rc = ecx_FOEwrite(
-        &bus.ctx, request.slave, const_cast<char *>(filename.c_str()),
-        request.password, static_cast<int>(request.data_length),
-        const_cast<void *>(data), FOE_MAILBOX_TIMEOUT_US);
+    const int rc = ecx_FOEwrite(&bus.ctx, request.slave, const_cast<char *>(filename.c_str()),
+                                request.password, static_cast<int>(request.data_length),
+                                const_cast<void *>(data), FOE_MAILBOX_TIMEOUT_US);
 
     activeFoe = FoeTransfer{};
     unmapFoe(map, mapLength);
@@ -1833,21 +1896,18 @@ bool ECAdapter::processFoeRequest(GroupRuntime &group,
     if (rc > 0)
     {
         (void)rw->completeFoe(sequence, GRCM_FOE_STATE_DONE, 1, rc, "ok");
-        startDebug("FoE group='" + group.name + "' slave="
-                   + std::to_string(request.slave) + " bytes="
-                   + std::to_string(request.data_length) + " ok");
+        startDebug("FoE group='" + group.name + "' slave=" + std::to_string(request.slave) +
+                   " bytes=" + std::to_string(request.data_length) + " ok");
         return true;
     }
 
-    return fail(rc, "ecx_FOEwrite failed (result "
-                        + std::to_string(rc) + ")");
+    return fail(rc, "ecx_FOEwrite failed (result " + std::to_string(rc) + ")");
 }
 
 AdapterType ECAdapter::type()
 {
     return EtherCAT;
 }
-
 
 bool ECAdapter::deviceValidation(const Bus &bus)
 {
@@ -1864,19 +1924,15 @@ bool ECAdapter::deviceValidation(const Bus &bus)
     for (const EcSlaveInfo &info : slaves)
     {
         const ec_slavet &sl = bus.ctx.slavelist[info.slave];
-        signature += std::to_string(info.slave) + ":"
-                     + std::to_string(info.vendorId) + ":"
-                     + std::to_string(info.productId) + ":"
-                     + std::to_string(sl.eep_rev) + ":"
-                     + info.name + ";";
+        signature += std::to_string(info.slave) + ":" + std::to_string(info.vendorId) + ":" +
+                     std::to_string(info.productId) + ":" + std::to_string(sl.eep_rev) + ":" +
+                     info.name + ";";
     }
 
     const bool report = signature != lastValidationSignature;
     lastValidationSignature = signature;
 
-    const auto setFailure = [&](const ErrorCode code,
-                                const FaultDomain domain,
-                                std::string detail,
+    const auto setFailure = [&](const ErrorCode code, const FaultDomain domain, std::string detail,
                                 std::string remedy) -> bool
     {
         deviceValidationCode = code;
@@ -1889,94 +1945,74 @@ bool ECAdapter::deviceValidation(const Bus &bus)
     // ---- per-slave identity (devices.ini only) ----------------------------
     for (EcSlaveInfo &info : slaves)
     {
-        const uint32_t actualRevision =
-            bus.ctx.slavelist[info.slave].eep_rev;
+        const uint32_t actualRevision = bus.ctx.slavelist[info.slave].eep_rev;
 
         const DeviceSlaveSpec *spec =
-            deviceManifestAvailable
-                ? findManifestSpec(deviceManifest, info, cfg.strictSlaveMode)
-                : nullptr;
+            deviceManifestAvailable ? findManifestSpec(deviceManifest, info, cfg.strictSlaveMode)
+                                    : nullptr;
 
         if (spec != nullptr)
         {
             const bool exactIdentity =
-                spec->vendorId == info.vendorId
-                && spec->productId == info.productId;
+                spec->vendorId == info.vendorId && spec->productId == info.productId;
 
-            info.deviceType        = spec->name;
-            info.esiVendorId       = spec->vendorId;
-            info.esiProductId      = spec->productId;
-            info.esiRevision       = spec->revision;
-            info.identityMapped    = !exactIdentity;
+            info.deviceType = spec->name;
+            info.esiVendorId = spec->vendorId;
+            info.esiProductId = spec->productId;
+            info.esiRevision = spec->revision;
+            info.identityMapped = !exactIdentity;
             info.declarationSource = "manifest";
 
             if (report)
             {
                 if (exactIdentity)
                 {
-                    std::printf(
-                        "EtherCAT slave %d: identity %s/%s/%s declared by "
-                        "devices.ini '%s' (%s/%s/%s)\n",
-                        info.slave,
-                        toHex32(info.vendorId).c_str(),
-                        toHex32(info.productId).c_str(),
-                        toHex32(actualRevision).c_str(),
-                        info.deviceType.c_str(),
-                        toHex32(spec->vendorId).c_str(),
-                        toHex32(spec->productId).c_str(),
-                        toHex32(spec->revision).c_str());
+                    std::printf("EtherCAT slave %d: identity %s/%s/%s declared by "
+                                "devices.ini '%s' (%s/%s/%s)\n",
+                                info.slave, toHex32(info.vendorId).c_str(),
+                                toHex32(info.productId).c_str(), toHex32(actualRevision).c_str(),
+                                info.deviceType.c_str(), toHex32(spec->vendorId).c_str(),
+                                toHex32(spec->productId).c_str(), toHex32(spec->revision).c_str());
                 }
                 else
                 {
-                    std::printf(
-                        "EtherCAT slave %d: EEPROM %s/%s/%s mapped to "
-                        "devices.ini '%s' (%s/%s/%s) by device name '%s'\n",
-                        info.slave,
-                        toHex32(info.vendorId).c_str(),
-                        toHex32(info.productId).c_str(),
-                        toHex32(actualRevision).c_str(),
-                        info.deviceType.c_str(),
-                        toHex32(spec->vendorId).c_str(),
-                        toHex32(spec->productId).c_str(),
-                        toHex32(spec->revision).c_str(),
-                        info.name.c_str());
+                    std::printf("EtherCAT slave %d: EEPROM %s/%s/%s mapped to "
+                                "devices.ini '%s' (%s/%s/%s) by device name '%s'\n",
+                                info.slave, toHex32(info.vendorId).c_str(),
+                                toHex32(info.productId).c_str(), toHex32(actualRevision).c_str(),
+                                info.deviceType.c_str(), toHex32(spec->vendorId).c_str(),
+                                toHex32(spec->productId).c_str(), toHex32(spec->revision).c_str(),
+                                info.name.c_str());
                 }
             }
 
             if (report && spec->revision != actualRevision)
             {
-                std::fprintf(
-                    stderr,
-                    "warning: slave %d: devices.ini revision=%s but EEPROM "
-                    "revision=%s\n",
-                    info.slave, toHex32(spec->revision).c_str(),
-                    toHex32(actualRevision).c_str());
+                std::fprintf(stderr,
+                             "warning: slave %d: devices.ini revision=%s but EEPROM "
+                             "revision=%s\n",
+                             info.slave, toHex32(spec->revision).c_str(),
+                             toHex32(actualRevision).c_str());
             }
         }
         else if (cfg.strictSlaveMode)
         {
-            return setFailure(
-                ErrorCode::ERR_DEV_TYPE_MISMATCH, FaultDomain::Device,
-                "slave " + std::to_string(info.slave)
-                    + " SII name='" + info.name + "'"
-                    + " EEPROM=" + toHex32(info.vendorId) + "/"
-                    + toHex32(info.productId) + "/"
-                    + toHex32(actualRevision)
-                    + " has no devices.ini declaration",
-                "add the slave to device_config or set strict_slave_mode=0");
+            return setFailure(ErrorCode::ERR_DEV_TYPE_MISMATCH, FaultDomain::Device,
+                              "slave " + std::to_string(info.slave) + " SII name='" + info.name +
+                                  "'" + " EEPROM=" + toHex32(info.vendorId) + "/" +
+                                  toHex32(info.productId) + "/" + toHex32(actualRevision) +
+                                  " has no devices.ini declaration",
+                              "add the slave to device_config or set strict_slave_mode=0");
         }
-        else if (report
-                 && std::find(declarationWarnedVendors.begin(),
-                              declarationWarnedVendors.end(),
-                              info.vendorId)
-                        == declarationWarnedVendors.end())
+        else if (report &&
+                 std::find(declarationWarnedVendors.begin(), declarationWarnedVendors.end(),
+                           info.vendorId) == declarationWarnedVendors.end())
         {
             declarationWarnedVendors.push_back(info.vendorId);
-            std::fprintf(
-                stderr,
-                "warning: slave is not declared in devices.ini "
-                "(VID=%s, SII name '%s'); identity will not be validated\n",
-                toHex32(info.vendorId).c_str(), info.name.c_str());
+            std::fprintf(stderr,
+                         "warning: slave is not declared in devices.ini "
+                         "(VID=%s, SII name '%s'); identity will not be validated\n",
+                         toHex32(info.vendorId).c_str(), info.name.c_str());
         }
     }
 
@@ -1989,14 +2025,12 @@ bool ECAdapter::deviceValidation(const Bus &bus)
         {
             for (const EcSlaveInfo &info : slaves)
             {
-                if (findManifestSpec(deviceManifest, info,
-                                     cfg.strictSlaveMode) == nullptr)
+                if (findManifestSpec(deviceManifest, info, cfg.strictSlaveMode) == nullptr)
                 {
-                    std::fprintf(
-                        stderr,
-                        "warning: slave %d ('%s') is not part of any device "
-                        "group\n",
-                        info.slave, info.name.c_str());
+                    std::fprintf(stderr,
+                                 "warning: slave %d ('%s') is not part of any device "
+                                 "group\n",
+                                 info.slave, info.name.c_str());
                 }
             }
         }
@@ -2009,12 +2043,13 @@ bool ECAdapter::deviceValidation(const Bus &bus)
         for (const DeviceGroup &group : deviceManifest.groups())
         {
             if (!group.enabled)
+            {
                 continue;
+            }
 
             ++enabledGroups;
 
-            const auto matched = matchGroupSlaves(group, slaves,
-                                                  cfg.strictSlaveMode);
+            const auto matched = matchGroupSlaves(group, slaves, cfg.strictSlaveMode);
             size_t present = 0;
             size_t missing = 0;
             std::string missingDetail;
@@ -2025,20 +2060,23 @@ bool ECAdapter::deviceValidation(const Bus &bus)
 
                 const DeviceSlaveSpec &spec = group.slaves[di];
                 if (matched[di] >= spec.count)
+                {
                     continue;
+                }
 
                 missing += spec.count - matched[di];
 
                 char entry[192];
-                std::snprintf(
-                    entry, sizeof(entry), "%s (%s product %s) x%zu",
-                    spec.name.empty() ? "unlisted" : spec.name.c_str(),
-                    toHex32(spec.vendorId).c_str(),
-                    toHex32(spec.productId).c_str(),
-                    spec.count - matched[di]);
+                std::snprintf(entry, sizeof(entry), "%s (%s product %s) x%zu",
+                              spec.name.empty() ? "unlisted" : spec.name.c_str(),
+                              toHex32(spec.vendorId).c_str(), toHex32(spec.productId).c_str(),
+                              spec.count - matched[di]);
 
                 if (!missingDetail.empty())
+                {
                     missingDetail += ", ";
+                }
+
                 missingDetail += entry;
             }
 
@@ -2050,22 +2088,23 @@ bool ECAdapter::deviceValidation(const Bus &bus)
 
                 if (report)
                 {
-                    std::printf(
-                        "EtherCAT device group '%s': inventory complete "
-                        "(%zu/%zu slaves)\n",
-                        group.name.c_str(), present, expected);
+                    std::printf("EtherCAT device group '%s': inventory complete "
+                                "(%zu/%zu slaves)\n",
+                                group.name.c_str(), present, expected);
                 }
+
                 continue;
             }
 
             anyMissing = true;
 
             if (!waitingDetail.empty())
+            {
                 waitingDetail += "; ";
-            waitingDetail += "group '" + group.name + "': "
-                             + std::to_string(present) + "/"
-                             + std::to_string(expected)
-                             + " present, missing " + missingDetail;
+            }
+
+            waitingDetail += "group '" + group.name + "': " + std::to_string(present) + "/" +
+                             std::to_string(expected) + " present, missing " + missingDetail;
 
             // A partial group may start only when it is not marked
             // strict_complete and at least one of its slaves is present.
@@ -2077,31 +2116,26 @@ bool ECAdapter::deviceValidation(const Bus &bus)
 
                     if (report)
                     {
-                        std::fprintf(
-                            stderr,
-                            "warning: device group '%s': %zu/%zu slaves "
-                            "present; continuing because strict_complete=false "
-                            "(missing %s)\n",
-                            group.name.c_str(), present, expected,
-                            missingDetail.c_str());
+                        std::fprintf(stderr,
+                                     "warning: device group '%s': %zu/%zu slaves "
+                                     "present; continuing because strict_complete=false "
+                                     "(missing %s)\n",
+                                     group.name.c_str(), present, expected, missingDetail.c_str());
                     }
                 }
                 else if (report)
                 {
-                    std::fprintf(
-                        stderr,
-                        "warning: device group '%s': no slaves present; "
-                        "waiting for %s (strict_complete=false)\n",
-                        group.name.c_str(), missingDetail.c_str());
+                    std::fprintf(stderr,
+                                 "warning: device group '%s': no slaves present; "
+                                 "waiting for %s (strict_complete=false)\n",
+                                 group.name.c_str(), missingDetail.c_str());
                 }
             }
             else if (report)
             {
-                std::printf(
-                    "EtherCAT device group '%s': %zu/%zu slaves present; "
-                    "waiting for %s (strict_complete=true)\n",
-                    group.name.c_str(), present, expected,
-                    missingDetail.c_str());
+                std::printf("EtherCAT device group '%s': %zu/%zu slaves present; "
+                            "waiting for %s (strict_complete=true)\n",
+                            group.name.c_str(), present, expected, missingDetail.c_str());
             }
         }
 
@@ -2109,19 +2143,16 @@ bool ECAdapter::deviceValidation(const Bus &bus)
         {
             deviceValidationWaiting = true;
             deviceValidationError = "no enabled device group";
-            deviceValidationRemedy =
-                "enable a [device-<name>] group in devices.ini";
+            deviceValidationRemedy = "enable a [device-<name>] group in devices.ini";
             return false;
         }
 
         if (readyGroups == 0)
         {
             deviceValidationWaiting = true;
-            deviceValidationError =
-                "device inventory incomplete: " + waitingDetail;
-            deviceValidationRemedy =
-                "connect the missing slaves, enable/disable the right device "
-                "groups, or set strict_complete=false";
+            deviceValidationError = "device inventory incomplete: " + waitingDetail;
+            deviceValidationRemedy = "connect the missing slaves, enable/disable the right device "
+                                     "groups, or set strict_complete=false";
             return false;
         }
 
@@ -2136,12 +2167,13 @@ bool ECAdapter::deviceValidation(const Bus &bus)
 bool ECAdapter::ensureBusOpen(std::string &error)
 {
     if (runtime.opened.load(std::memory_order_relaxed))
+    {
         return true;
+    }
 
     if (ecx_init(&bus.ctx, interface_name.c_str()) <= 0)
     {
-        error = "failed to open the EtherCAT interface '"
-                + interface_name + "'";
+        error = "failed to open the EtherCAT interface '" + interface_name + "'";
         return false;
     }
 
@@ -2169,27 +2201,26 @@ bool ECAdapter::start()
     if (interface_name.empty())
     {
         ErrorInfo info;
-        info.code    = ErrorCode::ERR_INTERFACE_NOT_FOUND;
-        info.domain  = FaultDomain::Configuration;
-        info.stage   = ConnectStage::Init;
+        info.code = ErrorCode::ERR_INTERFACE_NOT_FOUND;
+        info.domain = FaultDomain::Configuration;
+        info.stage = ConnectStage::Init;
         info.message = "empty interface name";
-        info.remedy  = "provide a valid EtherCAT interface name";
+        info.remedy = "provide a valid EtherCAT interface name";
         errors.emplace(info);
         current_state = NOT_AVAILABLE;
         return false;
     }
 
-    auto fail = [&](const ErrorCode code, const FaultDomain domain,
-                    const ConnectStage stage, std::string message,
-                    std::string detail = {}, std::string remedy = {}) -> bool
+    auto fail = [&](const ErrorCode code, const FaultDomain domain, const ConnectStage stage,
+                    std::string message, std::string detail = {}, std::string remedy = {}) -> bool
     {
         ErrorInfo info;
-        info.code    = code;
-        info.domain  = domain;
-        info.stage   = stage;
+        info.code = code;
+        info.domain = domain;
+        info.stage = stage;
         info.message = std::move(message);
-        info.detail  = std::move(detail);
-        info.remedy  = std::move(remedy);
+        info.detail = std::move(detail);
+        info.remedy = std::move(remedy);
 
         errors.emplace(info);
         reportFailure(info);
@@ -2208,21 +2239,18 @@ bool ECAdapter::start()
     // The main configuration file is mandatory. Built-in defaults are not a
     // substitute for an installed /etc/dexrobot/gcm4dr.ini.
     {
-        const std::string configPath = ipcConfigPath.empty()
-                                           ? std::string(DEFAULT_IPC_CONFIG_PATH)
-                                           : ipcConfigPath;
+        const std::string configPath =
+            ipcConfigPath.empty() ? std::string(DEFAULT_IPC_CONFIG_PATH) : ipcConfigPath;
 
         std::ifstream probe(configPath);
         if (!probe)
         {
             remindMissingConfig(configPath, ipcConfigPath.empty());
-            return fail(
-                ErrorCode::ERR_INTERNAL, FaultDomain::Configuration,
-                ConnectStage::Init, "configuration file is required",
-                "cannot open '" + configPath + "'",
-                ipcConfigPath.empty()
-                    ? "install /etc/dexrobot/gcm4dr.ini or pass --ipc-config"
-                    : "pass --ipc-config with an existing configuration file");
+            return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Configuration, ConnectStage::Init,
+                        "configuration file is required", "cannot open '" + configPath + "'",
+                        ipcConfigPath.empty()
+                            ? "install /etc/dexrobot/gcm4dr.ini or pass --ipc-config"
+                            : "pass --ipc-config with an existing configuration file");
         }
     }
 
@@ -2230,35 +2258,29 @@ bool ECAdapter::start()
 
     if (!loadDeviceValidationConfig(error))
     {
-        return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Configuration,
-                    ConnectStage::Init,
-                    "invalid device validation configuration",
-                    std::move(error),
+        return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Configuration, ConnectStage::Init,
+                    "invalid device validation configuration", std::move(error),
                     "fix the [global] section or the device inventory file");
     }
 
     if (!loadIpcConfig(error))
     {
-        return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Configuration,
-                    ConnectStage::Init, "invalid IPC configuration",
-                    std::move(error),
+        return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Configuration, ConnectStage::Init,
+                    "invalid IPC configuration", std::move(error),
                     "fix the [ipc]/[sdo] sections in the IPC config file");
     }
 
     if (!ensureBusOpen(error))
     {
-        return fail(ErrorCode::ERR_INTERFACE_NOT_FOUND,
-                    FaultDomain::Environment, ConnectStage::Init,
-                    "failed to open the EtherCAT interface",
-                    std::move(error),
+        return fail(ErrorCode::ERR_INTERFACE_NOT_FOUND, FaultDomain::Environment,
+                    ConnectStage::Init, "failed to open the EtherCAT interface", std::move(error),
                     "check the interface name and permissions");
     }
 
     const size_t reclaimed = GCMServerRWMem::reclaimStaleSegments();
     if (reclaimed > 0)
     {
-        startDebug("reclaimed " + std::to_string(reclaimed)
-                   + " stale IPC segment(s)");
+        startDebug("reclaimed " + std::to_string(reclaimed) + " stale IPC segment(s)");
     }
 
     // All interfaces hosted by this process share discovery, never ownership
@@ -2267,16 +2289,21 @@ bool ECAdapter::start()
     static std::weak_ptr<GrcmRegistry> processRegistry;
     std::lock_guard registryGuard(registryMutex);
     registry = processRegistry.lock();
-    if (!registry) {
-        auto created = std::make_shared<GrcmRegistry>(static_cast<key_t>(GRCM_REGISTRY_KEY), sharedLogger());
-        if (created->open(true)) { registry = created; processRegistry = created; }
-    }
     if (!registry)
     {
-        return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Environment,
-                    ConnectStage::Init,
-                    "failed to create the device-group registry",
-                    "GrcmRegistry::open failed",
+        auto created =
+            std::make_shared<GrcmRegistry>(static_cast<key_t>(GRCM_REGISTRY_KEY), sharedLogger());
+        if (created->open(true))
+        {
+            registry = created;
+            processRegistry = created;
+        }
+    }
+
+    if (!registry)
+    {
+        return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Environment, ConnectStage::Init,
+                    "failed to create the device-group registry", "GrcmRegistry::open failed",
                     "check System V shared memory limits (ipcs -m) and "
                     "stale segments");
     }
@@ -2285,13 +2312,16 @@ bool ECAdapter::start()
 
     try
     {
-        supervisorThread = std::thread([this] { supervisorProc(); });
+        supervisorThread = std::thread(
+            [this]
+            {
+                supervisorProc();
+            });
     }
     catch (const std::system_error &e)
     {
         supervisorRunning.store(false, std::memory_order_relaxed);
-        return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Environment,
-                    ConnectStage::Init,
+        return fail(ErrorCode::ERR_INTERNAL, FaultDomain::Environment, ConnectStage::Init,
                     "failed to start the supervisor thread", e.what(),
                     "check process/thread limits");
     }
@@ -2303,34 +2333,36 @@ bool ECAdapter::start()
 void ECAdapter::waitSupervisor()
 {
     std::unique_lock lock(supervisorMtx);
-    supervisorCv.wait_for(
-        lock, std::chrono::milliseconds(100),
-        [&]
-        {
-            return !supervisorRunning.load(std::memory_order_relaxed)
-                   || stopRequestedNow();
-        });
+    supervisorCv.wait_for(lock, std::chrono::milliseconds(100),
+                          [&]
+                          {
+                              return !supervisorRunning.load(std::memory_order_relaxed) ||
+                                     stopRequestedNow();
+                          });
 }
 
-void ECAdapter::supervisorFailure(const ErrorCode code,
-                                  const FaultDomain domain,
+void ECAdapter::supervisorFailure(const ErrorCode code, const FaultDomain domain,
                                   std::string detail, std::string remedy)
 {
     if (detail.empty())
+    {
         detail = "device is not ready";
+    }
 
     if (detail == lastSupervisorError)
+    {
         return;
+    }
 
     lastSupervisorError = detail;
 
     ErrorInfo info;
-    info.code    = code;
-    info.domain  = domain;
-    info.stage   = ConnectStage::Identify;
+    info.code = code;
+    info.domain = domain;
+    info.stage = ConnectStage::Identify;
     info.message = "EtherCAT device is not ready";
-    info.detail  = std::move(detail);
-    info.remedy  = std::move(remedy);
+    info.detail = std::move(detail);
+    info.remedy = std::move(remedy);
 
     errors.emplace(info);
     reportFailure(info);
@@ -2352,49 +2384,56 @@ ECAdapter::ScanResult ECAdapter::scanAndValidate(std::string &error)
             ecx_init_context(&bus.ctx);
             busQueuesInitialized = true;
         }
+
         return ScanResult::NoSlaves;
     }
 
     const int slaveCount = ecx_config_init(&bus.ctx);
-    busQueuesInitialized = true;   // ecx_init_context() ran inside it
+    busQueuesInitialized = true; // ecx_init_context() ran inside it
     if (slaveCount <= 0)
+    {
         return ScanResult::NoSlaves;
+    }
 
     if (startDebugEnabled())
     {
         for (int s = 1; s <= slaveCount; ++s)
         {
             const ec_slavet &sl = bus.ctx.slavelist[s];
-            startDebug("  slave " + std::to_string(s)
-                       + ": vid=" + std::to_string(sl.eep_man)
-                       + " pid=" + std::to_string(sl.eep_id)
-                       + " name=" + std::string(sl.name)
-                       + " I=" + std::to_string(sl.Ibytes)
-                       + " O=" + std::to_string(sl.Obytes)
-                       + " group=" + std::to_string(sl.group)
-                       + " hasdc=" + std::to_string(sl.hasdc));
+            startDebug("  slave " + std::to_string(s) + ": vid=" + std::to_string(sl.eep_man) +
+                       " pid=" + std::to_string(sl.eep_id) + " name=" + std::string(sl.name) +
+                       " I=" + std::to_string(sl.Ibytes) + " O=" + std::to_string(sl.Obytes) +
+                       " group=" + std::to_string(sl.group) + " hasdc=" + std::to_string(sl.hasdc));
         }
     }
 
     collectScannedSlaves(slaveCount);
 
     if (slaves.empty())
+    {
         return ScanResult::NoSlaves;
+    }
 
     if (!deviceValidation(bus))
     {
         error = deviceValidationError;
         if (deviceValidationWaiting)
+        {
             return ScanResult::Waiting;
+        }
 
         if (error.empty())
+        {
             error = "device validation failed";
+        }
 
         return ScanResult::Fatal;
     }
 
     if (deviceValidationIncomplete)
+    {
         return ScanResult::Incomplete;
+    }
 
     return ScanResult::Ready;
 }
@@ -2402,14 +2441,15 @@ ECAdapter::ScanResult ECAdapter::scanAndValidate(std::string &error)
 bool ECAdapter::groupsHealthy()
 {
     if (groups.empty())
+    {
         return false;
+    }
 
     // While process data is running, the working counter is the cheap health
     // signal. Only read the slave states when it drops, and keep that bus
     // access under the bus mutex so it cannot overlap a PDO exchange.
-    if (runtime.running.load(std::memory_order_relaxed)
-        && runtime.lastWkc.load(std::memory_order_relaxed)
-               >= bus.expectedWkc)
+    if (runtime.running.load(std::memory_order_relaxed) &&
+        runtime.lastWkc.load(std::memory_order_relaxed) >= bus.expectedWkc)
     {
         return true;
     }
@@ -2421,17 +2461,15 @@ bool ECAdapter::groupsHealthy()
     {
         for (const GroupSlave &member : group->members)
         {
-            if ((bus.ctx.slavelist[member.slave].state & 0x0F)
-                != EC_STATE_OPERATIONAL)
+            if ((bus.ctx.slavelist[member.slave].state & 0x0F) != EC_STATE_OPERATIONAL)
             {
                 return false;
             }
         }
     }
 
-    if (runtime.running.load(std::memory_order_relaxed)
-        && runtime.lastWkc.load(std::memory_order_relaxed)
-               < bus.expectedWkc)
+    if (runtime.running.load(std::memory_order_relaxed) &&
+        runtime.lastWkc.load(std::memory_order_relaxed) < bus.expectedWkc)
     {
         return false;
     }
@@ -2439,24 +2477,31 @@ bool ECAdapter::groupsHealthy()
     return true;
 }
 
+bool ECAdapter::topologyMatchesConfiguredSlaves()
+{
+    std::lock_guard<BusMutex> lock(bus.mtx);
+    const int detected = detectSlaveCount(&bus.ctx);
+    return detected > 0 && detected == bus.ctx.slavecount;
+}
+
 void ECAdapter::supervisorProc()
 {
     bool active = false;
-    auto nextTopologyCheck =
-        std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    constexpr int TOPOLOGY_MISMATCH_LIMIT = 10;
+    auto nextTopologyCheck = std::chrono::steady_clock::now() + std::chrono::seconds(1);
 
     while (supervisorRunning.load(std::memory_order_relaxed))
     {
         if (stopRequestedNow())
+        {
             break;
+        }
 
         std::string error;
 
-        if (!runtime.opened.load(std::memory_order_relaxed)
-            && !ensureBusOpen(error))
+        if (!runtime.opened.load(std::memory_order_relaxed) && !ensureBusOpen(error))
         {
-            supervisorFailure(ErrorCode::ERR_INTERFACE_NOT_FOUND,
-                              FaultDomain::Environment, error,
+            supervisorFailure(ErrorCode::ERR_INTERFACE_NOT_FOUND, FaultDomain::Environment, error,
                               "check the interface and permissions");
             waitSupervisor();
             continue;
@@ -2466,20 +2511,21 @@ void ECAdapter::supervisorProc()
         {
             const ScanResult result = scanAndValidate(error);
 
-            if (result == ScanResult::NoSlaves
-                || result == ScanResult::Waiting)
+            if (result == ScanResult::NoSlaves || result == ScanResult::Waiting)
             {
+                // A removed NIC may return with a new interface index. Never
+                // retain the raw socket across an unsuccessful discovery:
+                // it can remain bound to the vanished interface forever.
+                teardownBus();
                 waitSupervisor();
                 continue;
             }
 
             if (result == ScanResult::Fatal)
             {
-                supervisorFailure(
-                    deviceValidationCode, deviceValidationDomain,
-                    deviceValidationError.empty() ? error
-                                                  : deviceValidationError,
-                    deviceValidationRemedy);
+                supervisorFailure(deviceValidationCode, deviceValidationDomain,
+                                  deviceValidationError.empty() ? error : deviceValidationError,
+                                  deviceValidationRemedy);
                 waitSupervisor();
                 continue;
             }
@@ -2492,8 +2538,7 @@ void ECAdapter::supervisorProc()
 
             if (!initializeGroups(error))
             {
-                supervisorFailure(ErrorCode::ERR_DEV_TYPE_MISMATCH,
-                                  FaultDomain::Device, error,
+                supervisorFailure(ErrorCode::ERR_DEV_TYPE_MISMATCH, FaultDomain::Device, error,
                                   "check the connected slaves and "
                                   "configuration");
                 teardownGroups();
@@ -2507,8 +2552,20 @@ void ECAdapter::supervisorProc()
             errors.clear();
             lastSupervisorError.clear();
             current_state = READY;
-            nextTopologyCheck =
-                std::chrono::steady_clock::now() + std::chrono::seconds(1);
+            nextTopologyCheck = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+            for (const EcSlaveInfo &info : slaves)
+            {
+                const ec_slavet &slave = bus.ctx.slavelist[info.slave];
+                std::fprintf(stderr,
+                             "EtherCAT slave %u: identity %s/%s/%s declared by %s '%s' "
+                             "(%s/%s/%s)\n",
+                             static_cast<unsigned>(info.slave), toHex32(info.vendorId).c_str(),
+                             toHex32(info.productId).c_str(), toHex32(slave.eep_rev).c_str(),
+                             info.declarationSource.empty() ? "devices.ini"
+                                                            : info.declarationSource.c_str(),
+                             info.deviceType.c_str(), toHex32(info.esiVendorId).c_str(),
+                             toHex32(info.esiProductId).c_str(), toHex32(info.esiRevision).c_str());
+            }
             startDebug("supervisor: device groups active");
             std::fprintf(stderr,
                          "EtherCAT network operational: %zu device group(s) "
@@ -2517,7 +2574,9 @@ void ECAdapter::supervisorProc()
             std::fflush(stderr);
 
             if (listenEnabled.load(std::memory_order_relaxed))
+            {
                 startListen();
+            }
         }
         else
         {
@@ -2541,43 +2600,56 @@ void ECAdapter::supervisorProc()
                 {
                     std::lock_guard<BusMutex> lock(bus.mtx);
                     uint16_t type = 0;
-                    detected = ecx_BRD(&bus.ctx.port, 0x0000, ECT_REG_TYPE,
-                                       sizeof(type), &type, EC_TIMEOUTRET);
+                    detected = ecx_BRD(&bus.ctx.port, 0x0000, ECT_REG_TYPE, sizeof(type), &type,
+                                       EC_TIMEOUTRET);
                 }
 
-                if (detected > 0
-                    && detected != bus.ctx.slavecount)
+                // ecx_BRD() returns this datagram's working counter, not the
+                // slave count and not the process-data WKC. Any positive WKC
+                // means the broadcast reached at least one slave; only a
+                // sustained no-response condition should force a full reopen.
+                if (detected <= 0)
                 {
-                    startDebug(
-                        "supervisor: slave count changed ("
-                        + std::to_string(bus.ctx.slavecount) + " -> "
-                        + std::to_string(detected) + "); rescanning");
-                    topologyChanged = true;
-                }
-            }
-
-            if (topologyChanged)
-            {
-                std::string liveError;
-                if (!liveUpdateGroups(liveError))
-                {
-                    supervisorFailure(ErrorCode::ERR_DEV_TYPE_MISMATCH,
-                                      FaultDomain::Device, liveError,
-                                      "check the connected slaves and "
-                                      "configuration");
-                    teardownGroups();
-                    teardownBus();
-                    active = false;
-                    unhealthyChecks = 0;
-                    current_state = NOT_READY;
+                    if (++topologyMismatchChecks >= TOPOLOGY_MISMATCH_LIMIT)
+                    {
+                        startDebug("supervisor: no slaves responded to broadcast for " +
+                                   std::to_string(topologyMismatchChecks) +
+                                   " checks; reopening bus for a clean scan");
+                        topologyChanged = true;
+                    }
+                    else
+                    {
+                        startDebug("supervisor: no response to broadcast (WKC=" +
+                                   std::to_string(detected) + ", check " +
+                                   std::to_string(topologyMismatchChecks) + "/" +
+                                   std::to_string(TOPOLOGY_MISMATCH_LIMIT) + ")");
+                    }
                 }
                 else
                 {
-                    unhealthyChecks = 0;
-                    nextTopologyCheck =
-                        std::chrono::steady_clock::now()
-                        + std::chrono::seconds(1);
+                    topologyMismatchChecks = 0;
                 }
+            }
+
+            // A powered-off EtherCAT segment returns zero here. Treat that as
+            // a temporary topology mismatch and allow a short power-up grace
+            // period before dismantling the configured SOEM context. A full
+            // rescan on the same context is unreliable after a bus-wide reset.
+            if (topologyChanged)
+            {
+                std::string liveError;
+                // Drop the old socket/context and return to the normal scan
+                // path. This also handles a zero-slave interval during a
+                // power cycle; liveUpdateGroups() assumes a valid old context.
+                supervisorFailure(ErrorCode::ERR_STATE_TRANSITION_FAILED, FaultDomain::Device,
+                                  "EtherCAT topology changed while active",
+                                  "waiting for slaves to return, then rescanning");
+                teardownGroups();
+                teardownBus();
+                active = false;
+                unhealthyChecks = 0;
+                topologyMismatchChecks = 0;
+                current_state = NOT_READY;
             }
             else if (!groupsHealthy())
             {
@@ -2591,14 +2663,12 @@ void ECAdapter::supervisorProc()
                         {
                             for (const GroupSlave &member : group->members)
                             {
-                                const ec_slavet &sl =
-                                    bus.ctx.slavelist[member.slave];
+                                const ec_slavet &sl = bus.ctx.slavelist[member.slave];
                                 if ((sl.state & 0x0F) != EC_STATE_OPERATIONAL)
                                 {
-                                    stateDetail += " slave "
-                                        + std::to_string(member.slave)
-                                        + "=" + stateName(sl.state)
-                                        + "/AL=" + toHexStr(sl.ALstatuscode);
+                                    stateDetail += " slave " + std::to_string(member.slave) + "=" +
+                                                   stateName(sl.state) +
+                                                   "/AL=" + toHexStr(sl.ALstatuscode);
                                 }
                             }
                         }
@@ -2609,10 +2679,8 @@ void ECAdapter::supervisorProc()
                         "EtherCAT device down: process data unhealthy "
                         "(WKC %u/%u)%s. Tearing down device groups and "
                         "rescanning.\n",
-                        static_cast<unsigned>(
-                            runtime.lastWkc.load(std::memory_order_relaxed)),
-                        static_cast<unsigned>(bus.expectedWkc),
-                        stateDetail.c_str());
+                        static_cast<unsigned>(runtime.lastWkc.load(std::memory_order_relaxed)),
+                        static_cast<unsigned>(bus.expectedWkc), stateDetail.c_str());
                     std::fflush(stderr);
 
                     teardownGroups();
@@ -2643,7 +2711,9 @@ bool ECAdapter::close()
     supervisorCv.notify_all();
 
     if (supervisorThread.joinable())
+    {
         supervisorThread.join();
+    }
 
     teardownGroups();
     teardownBus();
@@ -2671,17 +2741,27 @@ bool ECAdapter::isListening() const
 void ECAdapter::startListen()
 {
     if (!runtime.opened.load(std::memory_order_relaxed))
+    {
         return;
+    }
 
     if (runtime.running.exchange(true, std::memory_order_relaxed))
+    {
         return;
+    }
 
     if (runtime.thread.joinable())
+    {
         runtime.thread.join();
+    }
 
     try
     {
-        runtime.thread = std::thread([this] { pdoSyncProc(); });
+        runtime.thread = std::thread(
+            [this]
+            {
+                pdoSyncProc();
+            });
     }
     catch (const std::system_error &e)
     {
@@ -2693,45 +2773,53 @@ void ECAdapter::startListen()
 void ECAdapter::stopListen()
 {
     if (!runtime.running.exchange(false, std::memory_order_relaxed))
+    {
         return;
+    }
 
     if (runtime.thread.joinable())
+    {
         runtime.thread.join();
+    }
 }
 
-bool ECAdapter::requestState(const uint16_t state, const ConnectStage stage, ErrorInfo* err)
+bool ECAdapter::requestState(const uint16_t state, const ConnectStage stage, ErrorInfo *err)
 {
     bus.ctx.slavelist[0].state = state;
     ecx_writestate(&bus.ctx, 0);
 
     const uint16_t actual = ecx_statecheck(&bus.ctx, 0, state, EC_TIMEOUTSTATE * 4);
     if ((actual & 0x0F) == state)
+    {
         return true;
+    }
 
     std::string detail = "target=" + toHexStr(state) + " slave0=" + toHexStr(actual);
     ecx_readstate(&bus.ctx);
     for (int s = 1; s <= bus.ctx.slavecount; ++s)
     {
-        const ec_slavet& sl = bus.ctx.slavelist[s];
+        const ec_slavet &sl = bus.ctx.slavelist[s];
         if ((sl.state & 0x0F) != state)
         {
-            detail += " slave" + std::to_string(s)
-                    + "=" + toHexStr(sl.state)
-                    + "/AL=" + toHexStr(sl.ALstatuscode);
+            detail += " slave" + std::to_string(s) + "=" + toHexStr(sl.state) +
+                      "/AL=" + toHexStr(sl.ALstatuscode);
         }
     }
 
     ErrorInfo info;
-    info.code    = ErrorCode::ERR_STATE_TRANSITION_FAILED;
-    info.domain  = FaultDomain::Device;
-    info.stage   = stage;
+    info.code = ErrorCode::ERR_STATE_TRANSITION_FAILED;
+    info.domain = FaultDomain::Device;
+    info.stage = stage;
     info.message = "state transition failed";
-    info.detail  = std::move(detail);
-    info.remedy  = "check AL status codes, slave power, and ESI/PDO configuration";
+    info.detail = std::move(detail);
+    info.remedy = "check AL status codes, slave power, and ESI/PDO configuration";
 
     errors.emplace(info);
     reportFailure(info);
-    if (err) *err = info;
+    if (err)
+    {
+        *err = info;
+    }
 
     return false;
 }
@@ -2752,17 +2840,23 @@ void ECAdapter::pdoSyncProc()
         while (std::chrono::steady_clock::now() < nextPdoTime)
         {
             if (!runtime.running.load(std::memory_order_relaxed))
+            {
                 break;
+            }
 
             cpuRelax();
         }
 
         if (!runtime.running.load(std::memory_order_relaxed))
+        {
             break;
+        }
 
         // Drop missed cycles instead of catching up.
         if (std::chrono::steady_clock::now() > nextPdoTime + cycle)
+        {
             nextPdoTime = std::chrono::steady_clock::now();
+        }
 
         int wkc = 0;
         int64_t timestampUs = 0;
@@ -2774,7 +2868,9 @@ void ECAdapter::pdoSyncProc()
             // sending. Each group segment is a multi-producer/single-consumer
             // ring; this thread is the only consumer.
             for (auto &group : groups)
+            {
                 applyPdoOutputs(*group);
+            }
 
             // The mutex guards the SOEM context against the blocking SDO
             // fallback. In the cyclic-mailbox path the SDO threads never
@@ -2783,7 +2879,8 @@ void ECAdapter::pdoSyncProc()
             wkc = ecx_receive_processdata(&bus.ctx, EC_TIMEOUTRET);
 
             timestampUs = std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
+                              std::chrono::steady_clock::now().time_since_epoch())
+                              .count();
 
             // Move the SDO mailbox with whatever time is left in this cycle.
             serviceSdoMailbox(nextPdoTime + cycle);
@@ -2795,19 +2892,29 @@ void ECAdapter::pdoSyncProc()
             {
                 int64_t phase = bus.ctx.DCtime % cycleNs;
                 if (phase < 0)
+                {
                     phase += cycleNs;
+                }
 
                 int64_t err = phase;
                 if (err > cycleNs / 2)
+                {
                     err -= cycleNs;
+                }
                 else if (err < -cycleNs / 2)
+                {
                     err += cycleNs;
+                }
 
                 dcTrimNs = -err / 1000;
                 if (dcTrimNs > 1000)
+                {
                     dcTrimNs = 1000;
+                }
                 else if (dcTrimNs < -1000)
+                {
                     dcTrimNs = -1000;
+                }
             }
             else
             {
@@ -2818,17 +2925,16 @@ void ECAdapter::pdoSyncProc()
         // The process image is stable until the next send, which only this
         // thread performs. Publish one compact frame per active group.
         for (auto &group : groups)
+        {
             publishGroupPdo(*group, wkc, timestampUs);
+        }
 
-        runtime.lastWkc.store(static_cast<uint16_t>(wkc < 0 ? 0 : wkc),
-                              std::memory_order_relaxed);
-        runtime.pdoHealthy.store(
-            wkc >= static_cast<int>(bus.expectedWkc),
-            std::memory_order_relaxed);
+        runtime.lastWkc.store(static_cast<uint16_t>(wkc < 0 ? 0 : wkc), std::memory_order_relaxed);
+        runtime.pdoHealthy.store(wkc >= static_cast<int>(bus.expectedWkc),
+                                 std::memory_order_relaxed);
 
         nextPdoTime += cycle + std::chrono::nanoseconds(dcTrimNs);
     }
 }
 
-
-}
+} // namespace DexRobot::EC

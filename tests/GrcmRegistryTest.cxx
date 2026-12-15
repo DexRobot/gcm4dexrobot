@@ -1,20 +1,19 @@
 /**
-* Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
-*
-* This software is dual-licensed under GPLv3 and a commercial
-* license. See the file LICENSE.md distributed with this software for
-* full license information.
-*
-* Date: Nov 18th, 2026
-* Author: Zuo, Ruoyu
-*
-**/
+ * Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+ *
+ * This software is dual-licensed under GPLv3 and a commercial
+ * license. See the file LICENSE.md distributed with this software for
+ * full license information.
+ *
+ * Date: Nov 18th, 2026
+ * Author: Zuo, Ruoyu
+ *
+ **/
 
 #include "GrcmRegistry.hxx"
 #include "InterfaceIdentity.hxx"
 
 #include "platform_ipc.hxx"
-
 
 #include <cstdio>
 #include <cstring>
@@ -37,6 +36,7 @@ void check(const bool condition, const char *what)
         std::printf("FAIL: %s\n", what);
         ++failures;
     }
+
 }
 
 grcm_group_info *find(grcm_registry *registry, const char *name)
@@ -44,11 +44,12 @@ grcm_group_info *find(grcm_registry *registry, const char *name)
     for (uint32_t i = 0; i < GRCM_MAX_GROUPS; ++i)
     {
         grcm_group_info &entry = registry->groups[i];
-        if (entry.state == GRCM_GROUP_ACTIVE
-            && std::strncmp(entry.name, name, GRCM_MAX_GROUP_NAME) == 0)
+        if (entry.state == GRCM_GROUP_ACTIVE &&
+            std::strncmp(entry.name, name, GRCM_MAX_GROUP_NAME) == 0)
         {
             return &entry;
         }
+
     }
 
     return nullptr;
@@ -62,7 +63,9 @@ int main()
 
     const int oldId = ::shmget(key, 0, 0);
     if (oldId >= 0)
+    {
         (void)::shmctl(oldId, IPC_RMID, nullptr);
+    }
 
     DexRobot::GrcmRegistry registry(key);
     check(registry.open(true), "open registry");
@@ -71,8 +74,7 @@ int main()
     const int id = ::shmget(key, 0, 0);
     check(id >= 0, "registry segment exists");
 
-    auto *view = static_cast<grcm_registry *>(
-        ::shmat(id, nullptr, SHM_RDONLY));
+    auto *view = static_cast<grcm_registry *>(::shmat(id, nullptr, SHM_RDONLY));
     check(view != reinterpret_cast<void *>(-1), "attach registry");
 
     if (view == reinterpret_cast<void *>(-1))
@@ -86,8 +88,7 @@ int main()
     check(view->header.capacity == GRCM_MAX_GROUPS, "registry capacity");
 
     check(registry.publish("Boards", 0x111u, 4096u, 5u), "publish Boards");
-    check(registry.publish("Actuators", 0x222u, 8192u, 5u),
-          "publish Actuators");
+    check(registry.publish("Actuators", 0x222u, 8192u, 5u), "publish Actuators");
     check(view->header.count == 2, "active count is 2");
 
     grcm_group_info *boards = find(view, "Boards");
@@ -102,13 +103,11 @@ int main()
 
     check(registry.publish("Boards", 0x333u, 4096u, 5u), "update Boards");
     boards = find(view, "Boards");
-    check(boards != nullptr && boards->key == 0x333u
-              && boards->generation == 2u,
+    check(boards != nullptr && boards->key == 0x333u && boards->generation == 2u,
           "Boards update bumps generation");
 
     const std::string tooLong(GRCM_MAX_GROUP_NAME, 'x');
-    check(!registry.publish(tooLong, 0x444u, 4096u, 5u),
-          "over-long group name rejected");
+    check(!registry.publish(tooLong, 0x444u, 4096u, 5u), "over-long group name rejected");
 
     check(registry.remove("Boards"), "remove Boards");
     check(view->header.count == 1, "active count is 1");
@@ -123,16 +122,37 @@ int main()
     const auto keyA = DexRobot::interfaceGroupKey("eth0", "DexHand021Pro");
     const auto keyB = DexRobot::interfaceGroupKey("eth1", "DexHand021Pro");
     check(keyA != keyB && nameA != nameB, "same product is isolated per interface");
-    check(keyA == DexRobot::interfaceGroupKey("eth0", "DexHand021Pro"), "interface keys are stable");
+    check(keyA == DexRobot::interfaceGroupKey("eth0", "DexHand021Pro"),
+          "interface keys are stable");
     check(registry.publish(nameA, keyA, 4096, 6) && registry.publish(nameB, keyB, 4096, 6),
           "publish identical products on two interfaces");
     check(view->header.count == 2 && find(view, nameA.c_str()) && find(view, nameB.c_str()),
           "both interface groups discoverable");
-    std::thread writerA([&] { for (int i = 0; i < 100; ++i) registry.publish(nameA, keyA, 4096, 6); });
-    std::thread writerB([&] { for (int i = 0; i < 100; ++i) registry.publish(nameB, keyB, 4096, 6); });
-    writerA.join(); writerB.join();
-    check(view->header.count == 2 && find(view, nameA.c_str())->generation == 101
-          && find(view, nameB.c_str())->generation == 101, "concurrent interface publication preserves both groups");
+    std::thread writerA(
+        [&]
+        {
+            for (int i = 0; i < 100; ++i)
+            {
+                registry.publish(nameA, keyA, 4096, 6);
+            }
+
+        });
+
+    std::thread writerB(
+        [&]
+        {
+            for (int i = 0; i < 100; ++i)
+            {
+                registry.publish(nameB, keyB, 4096, 6);
+            }
+
+        });
+
+    writerA.join();
+    writerB.join();
+    check(view->header.count == 2 && find(view, nameA.c_str())->generation == 101 &&
+              find(view, nameB.c_str())->generation == 101,
+          "concurrent interface publication preserves both groups");
     check(registry.remove(nameA) && find(view, nameB.c_str()) && view->header.count == 1,
           "removing one interface preserves the other");
     registry.clear();
@@ -141,14 +161,12 @@ int main()
     check(::shmget(key, 0, 0) < 0, "registry segment removed on close");
 
     // A segment owned by a dead PID must be reclaimed.
-    const int staleId = ::shmget(key, sizeof(grcm_registry),
-                                 IPC_CREAT | IPC_EXCL | 0666);
+    const int staleId = ::shmget(key, sizeof(grcm_registry), IPC_CREAT | IPC_EXCL | 0666);
     check(staleId >= 0, "create stale registry segment");
 
     if (staleId >= 0)
     {
-        auto *stale = static_cast<grcm_registry *>(
-            ::shmat(staleId, nullptr, 0));
+        auto *stale = static_cast<grcm_registry *>(::shmat(staleId, nullptr, 0));
         check(stale != reinterpret_cast<void *>(-1), "attach stale registry");
 
         if (stale != reinterpret_cast<void *>(-1))
@@ -170,9 +188,13 @@ int main()
     }
 
     if (failures == 0)
+    {
         std::printf("registry tests passed\n");
+    }
     else
+    {
         std::printf("registry tests FAILED: %d\n", failures);
+    }
 
     return failures == 0 ? 0 : 1;
 }

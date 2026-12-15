@@ -32,10 +32,12 @@
 #include <tlhelp32.h>
 #endif
 
-class SystemPage final : public QWidget {
+class SystemPage final : public QWidget
+{
 public:
     std::function<bool(const QStringList &)> saveInterfaces;
-    explicit SystemPage(QWidget *parent = nullptr) : QWidget(parent) {
+    explicit SystemPage(QWidget *parent = nullptr) : QWidget(parent)
+    {
         auto *layout = new QVBoxLayout(this);
         serviceGroup_ = new QGroupBox("GCM system service[Checking]", this);
         auto *serviceGroup = serviceGroup_;
@@ -45,10 +47,16 @@ public:
         serviceInfo_->setTextInteractionFlags(Qt::TextSelectableByMouse);
         serviceInfo_->setWordWrap(true);
         serviceLayout->addWidget(serviceInfo_, 1);
+        auto *serviceButtons = new QVBoxLayout;
         serviceButton_ = new QPushButton("Start", serviceGroup);
-        serviceLayout->addWidget(serviceButton_);
+        serviceButtons->addWidget(serviceButton_);
+        restartButton_ = new QPushButton("Restart", serviceGroup);
+        restartButton_->setObjectName("restartGcmService");
+        serviceButtons->addWidget(restartButton_);
+        serviceLayout->addLayout(serviceButtons);
         layout->addWidget(serviceGroup);
         connect(serviceButton_, &QPushButton::clicked, this, [this] { controlService(); });
+        connect(restartButton_, &QPushButton::clicked, this, [this] { restartService(); });
         connect(&serviceTimer_, &QTimer::timeout, this, [this] { refreshService(); });
         if (!QApplication::arguments().contains("--smoke-test")) {
             QTimer::singleShot(0, this, [this] { refreshService(); });
@@ -210,6 +218,7 @@ private:
             serviceInfo_->setText(error == ERROR_SERVICE_DOES_NOT_EXIST ? "GCM4DexRobot: not installed" : QString("Cannot query service (Windows error %1)").arg(error));
             serviceGroup_->setTitle("GCM system service[Unavailable]");
             serviceButton_->setEnabled(false);
+            restartButton_->setEnabled(false);
         } else {
             SERVICE_STATUS_PROCESS state{}; DWORD bytes = 0;
             if (QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO, reinterpret_cast<BYTE *>(&state), sizeof(state), &bytes)) {
@@ -227,7 +236,8 @@ private:
                 serviceInfo_->setText(info);
                 serviceButton_->setText(serviceRunning_ ? "Stop" : "Start");
                 serviceButton_->setEnabled(serviceRunning_ || stopped);
-            } else { serviceInfo_->setText("Failed to query service state"); serviceButton_->setEnabled(false); }
+                restartButton_->setEnabled(serviceRunning_);
+            } else { serviceInfo_->setText("Failed to query service state"); serviceButton_->setEnabled(false); restartButton_->setEnabled(false); }
             CloseServiceHandle(service);
         }
         if (manager) CloseServiceHandle(manager);
@@ -242,10 +252,12 @@ private:
             serviceInfo_->setText("Name: gcm4dexrobot.service\n" + info);
             serviceButton_->setText(serviceRunning_ ? "Stop" : "Start");
             serviceButton_->setEnabled(code == 0 && !info.contains("LoadState=not-found"));
+            restartButton_->setEnabled(code == 0 && serviceRunning_);
             serviceQuery_ = nullptr; query->deleteLater();
         });
         connect(query, &QProcess::errorOccurred, this, [this, query](QProcess::ProcessError) {
             serviceInfo_->setText("Service query unavailable: " + query->errorString()); serviceButton_->setEnabled(false);
+            restartButton_->setEnabled(false);
             serviceQuery_ = nullptr; query->deleteLater();
         });
         query->start("systemctl", {"show", "gcm4dexrobot.service", "--property=LoadState,ActiveState,SubState,MainPID,ExecStart,User"});
@@ -283,9 +295,43 @@ private:
         command->start("systemctl", {serviceRunning_ ? "stop" : "start", "gcm4dexrobot.service"});
 #endif
     }
+    void restartService() {
+#ifdef _WIN32
+        SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+        SC_HANDLE service = manager ? OpenServiceW(manager, L"GCM4DexRobot", SERVICE_STOP | SERVICE_START | SERVICE_QUERY_STATUS) : nullptr;
+        SERVICE_STATUS state{};
+        bool ok = service && ControlService(service, SERVICE_CONTROL_STOP, &state);
+        DWORD error = ok ? 0 : GetLastError();
+        if (ok) {
+            for (int i = 0; i < 300 && state.dwCurrentState != SERVICE_STOPPED; ++i) {
+                Sleep(100);
+                if (!QueryServiceStatus(service, &state)) { ok = false; error = GetLastError(); break; }
+            }
+            if (state.dwCurrentState != SERVICE_STOPPED) { ok = false; error = ERROR_TIMEOUT; }
+        }
+        if (ok) ok = StartServiceW(service, 0, nullptr);
+        if (!ok && error == 0) error = GetLastError();
+        if (service) CloseServiceHandle(service);
+        if (manager) CloseServiceHandle(manager);
+        if (!ok) QMessageBox::warning(this, "Service restart failed", QString("Windows error %1. Run the configuration editor as administrator to restart this service.").arg(error));
+        refreshService();
+#else
+        restartButton_->setEnabled(false);
+        auto *command = new QProcess(this);
+        connect(command, qOverload<int,QProcess::ExitStatus>(&QProcess::finished), this, [this, command](int code, QProcess::ExitStatus) {
+            if (code) QMessageBox::warning(this, "Service restart failed", QString::fromLocal8Bit(command->readAllStandardError()));
+            command->deleteLater(); refreshService();
+        });
+        connect(command, &QProcess::errorOccurred, this, [this, command](QProcess::ProcessError) {
+            QMessageBox::warning(this, "Service restart failed", command->errorString()); command->deleteLater(); refreshService();
+        });
+        command->start("systemctl", {"restart", "gcm4dexrobot.service"});
+#endif
+    }
     QGroupBox *serviceGroup_ = nullptr;
     QLabel *serviceInfo_ = nullptr;
     QPushButton *serviceButton_ = nullptr;
+    QPushButton *restartButton_ = nullptr;
     QTimer serviceTimer_;
     QProcess *serviceQuery_ = nullptr;
     bool serviceRunning_ = false;

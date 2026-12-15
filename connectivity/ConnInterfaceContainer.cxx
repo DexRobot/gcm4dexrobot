@@ -1,14 +1,14 @@
 /**
-* Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
-*
-* This software is dual-licensed under GPLv3 and a commercial
-* license. See the file LICENSE.md distributed with this software for
-* full license information.
-*
-* Date: Oct 23rd, 2026
-* Author: Zuo, Ruoyu
-*
-**/
+ * Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+ *
+ * This software is dual-licensed under GPLv3 and a commercial
+ * license. See the file LICENSE.md distributed with this software for
+ * full license information.
+ *
+ * Date: Oct 23rd, 2026
+ * Author: Zuo, Ruoyu
+ *
+ **/
 
 #include <cstring>
 #include <algorithm>
@@ -44,13 +44,13 @@ namespace DexRobot::EC
 #if !defined(__linux__)
 bool ConnInterfaceContainer::containsNoCase(std::string_view haystack, std::string_view needle)
 {
-    const auto it = std::search(
-        haystack.begin(), haystack.end(), needle.begin(), needle.end(),
-        [](char a, char b)
-        {
-            return std::tolower(static_cast<unsigned char>(a)) ==
-                   std::tolower(static_cast<unsigned char>(b));
-        });
+    const auto it = std::search(haystack.begin(), haystack.end(), needle.begin(), needle.end(),
+                                [](char a, char b)
+                                {
+                                    return std::tolower(static_cast<unsigned char>(a)) ==
+                                           std::tolower(static_cast<unsigned char>(b));
+                                });
+
     return it != haystack.end();
 }
 
@@ -68,15 +68,21 @@ bool ConnInterfaceContainer::looksLikeWireless(std::string_view desc)
 
            containsNoCase(desc, "802.11");
 }
+
 #endif
 
 ConnInterfaceContainer::ConnInterfaceContainer()
 {
     initInterfaceList();
     if (empty())
+    {
         fitr = this->end();
+    }
     else
+    {
         fitr = this->begin();
+    }
+
 }
 
 bool ConnInterfaceContainer::isEmpty() const
@@ -87,13 +93,19 @@ bool ConnInterfaceContainer::isEmpty() const
 [[nodiscard]] const std::string &ConnInterfaceContainer::nextInterface()
 {
     if (empty())
+    {
         return dummy_if_name;
+    }
 
     if (this->fitr == this->begin())
+    {
         return fitr->first;
+    }
 
     if (this->fitr == this->end() || this->fitr == --this->end())
+    {
         return dummy_if_name;
+    }
 
     return (++fitr)->first;
 }
@@ -111,6 +123,7 @@ InterfaceProbe ConnInterfaceContainer::testInterface(const std::string &ifname, 
         error = "interface does not exist";
         return probe;
     }
+
     probe.exists = true;
 
     const int ctl = ::socket(AF_INET, SOCK_DGRAM, 0);
@@ -123,9 +136,10 @@ InterfaceProbe ConnInterfaceContainer::testInterface(const std::string &ifname, 
             // IFF_UP is only the administrative state; IFF_RUNNING is what
             // carries the physical link (carrier). EtherCAT needs both.
             probe.linkUp = (ifr.ifr_flags & IFF_UP) != 0;
-            probe.plugged =  (ifr.ifr_flags & IFF_RUNNING) != 0;
+            probe.plugged = (ifr.ifr_flags & IFF_RUNNING) != 0;
             probe.loopback = (ifr.ifr_flags & IFF_LOOPBACK) != 0;
         }
+
         ::close(ctl);
     }
 
@@ -137,7 +151,8 @@ InterfaceProbe ConnInterfaceContainer::testInterface(const std::string &ifname, 
 
     const std::string wirelessPath = "/sys/class/net/" + ifname + "/wireless";
     probe.wireless = ::access(wirelessPath.c_str(), F_OK) == 0;
-    probe.physicalEthernet = !probe.wireless && ::access(("/sys/class/net/" + ifname + "/device").c_str(), F_OK) == 0;
+    probe.physicalEthernet =
+        !probe.wireless && ::access(("/sys/class/net/" + ifname + "/device").c_str(), F_OK) == 0;
 
     // EtherCAT needs a raw packet socket, so this also checks for root or
     // CAP_NET_RAW the same way SOEM will when it opens the interface.
@@ -165,18 +180,19 @@ InterfaceProbe ConnInterfaceContainer::testInterface(const std::string &ifname, 
         }
         else
         {
-            error = std::string("cannot bind raw socket to interface (") +
-                    std::strerror(errno) + ")";
+            error =
+                std::string("cannot bind raw socket to interface (") + std::strerror(errno) + ")";
         }
+
         ::close(fd);
     }
+
 #else
     // No portable OS query for link state or wireless capability. Match the
     // adapter SOEM lists and filter loopback/wireless from its name and
     // description; SOEM still validates the rest in ecx_init().
     ec_adaptert *adapters = ec_find_adapters();
-    for (ec_adaptert *adapter = adapters; adapter != nullptr;
-         adapter = adapter->next)
+    for (ec_adaptert *adapter = adapters; adapter != nullptr; adapter = adapter->next)
     {
         if (ifname == adapter->name)
         {
@@ -185,40 +201,68 @@ InterfaceProbe ConnInterfaceContainer::testInterface(const std::string &ifname, 
             probe.wireless = looksLikeWireless(adapter->desc);
             break;
         }
+
     }
+
     ec_free_adapters(adapters);
 #ifdef _WIN32
     ULONG bytes = 16384;
     std::vector<unsigned char> buffer(bytes);
-    ULONG rc = GetAdaptersAddresses(AF_UNSPEC, 0, nullptr,
-                                    reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data()), &bytes);
-    if (rc == ERROR_BUFFER_OVERFLOW) {
+    ULONG rc = GetAdaptersAddresses(
+        AF_UNSPEC, 0, nullptr, reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data()), &bytes);
+    if (rc == ERROR_BUFFER_OVERFLOW)
+    {
         buffer.resize(bytes);
         rc = GetAdaptersAddresses(AF_UNSPEC, 0, nullptr,
                                   reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data()), &bytes);
     }
-    if (rc == NO_ERROR && probe.exists) {
-        for (auto *entry = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data()); entry; entry=entry->Next) {
-            if (!containsNoCase(ifname, entry->AdapterName)) continue;
-            MIB_IF_ROW2 row{}; row.InterfaceIndex = entry->IfIndex;
-            probe.physicalEthernet = entry->IfType == IF_TYPE_ETHERNET_CSMACD
-                && GetIfEntry2(&row) == NO_ERROR && row.InterfaceAndOperStatusFlags.HardwareInterface;
+
+    if (rc == NO_ERROR && probe.exists)
+    {
+        for (auto *entry = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data()); entry;
+             entry = entry->Next)
+        {
+            if (!containsNoCase(ifname, entry->AdapterName))
+            {
+                continue;
+            }
+
+            MIB_IF_ROW2 row{};
+            row.InterfaceIndex = entry->IfIndex;
+            probe.physicalEthernet = entry->IfType == IF_TYPE_ETHERNET_CSMACD &&
+                                     GetIfEntry2(&row) == NO_ERROR &&
+                                     row.InterfaceAndOperStatusFlags.HardwareInterface;
             probe.detailed = true;
             probe.linkUp = entry->OperStatus == IfOperStatusUp;
             probe.plugged = probe.linkUp;
             probe.loopback = entry->IfType == IF_TYPE_SOFTWARE_LOOPBACK;
             probe.wireless = entry->IfType == IF_TYPE_IEEE80211;
-            if (!probe.loopback && !probe.wireless) {
+            if (!probe.loopback && !probe.wireless)
+            {
                 char pcapError[PCAP_ERRBUF_SIZE]{};
                 pcap_t *capture = pcap_open_live(ifname.c_str(), 65536, 0, 1, pcapError);
                 probe.rawSocket = capture != nullptr;
-                if (capture) pcap_close(capture);
-                else error = std::string("cannot open packet capture: ") + pcapError;
+                if (capture)
+                {
+                    pcap_close(capture);
+                }
+                else
+                {
+                    error = std::string("cannot open packet capture: ") + pcapError;
+                }
+
             }
-            if (!probe.linkUp) error = "Ethernet link is down; connect and power the EtherCAT device";
+
+            if (!probe.linkUp)
+            {
+                error = "Ethernet link is down; connect and power the EtherCAT device";
+            }
+
             break;
         }
+
     }
+
 #endif
 
     if (!probe.exists)
@@ -233,12 +277,14 @@ InterfaceProbe ConnInterfaceContainer::testInterface(const std::string &ifname, 
     {
         error = "wireless interface cannot carry EtherCAT frames";
     }
+
 #endif
 
     return probe;
 }
 
-IConnAdapter::PTR ConnInterfaceContainer::tryCreateMaster(const std::string &interface, const AdapterType type)
+IConnAdapter::PTR ConnInterfaceContainer::tryCreateMaster(const std::string &interface,
+                                                          const AdapterType type)
 {
     return IConnAdapter::createInstance(interface, type);
 }
@@ -261,10 +307,10 @@ void ConnInterfaceContainer::initInterfaceList()
         {
             this->emplace(std::pair<std::string, InterfaceProbe>{adapter->name, probe});
         }
+
     }
 
     ec_free_adapters(adapters);
 }
 
-
-}
+} // namespace DexRobot::EC

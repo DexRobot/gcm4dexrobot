@@ -1,14 +1,14 @@
 /**
-* Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
-*
-* This software is dual-licensed under GPLv3 and a commercial
-* license. See the file LICENSE.md distributed with this software for
-* full license information.
-*
-* Date: Oct 23rd, 2026
-* Author: Zuo, Ruoyu
-*
-**/
+ * Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+ *
+ * This software is dual-licensed under GPLv3 and a commercial
+ * license. See the file LICENSE.md distributed with this software for
+ * full license information.
+ *
+ * Date: Oct 23rd, 2026
+ * Author: Zuo, Ruoyu
+ *
+ **/
 
 // Prints the SysV key and shmid of the running GRCM shared-memory segment.
 //
@@ -39,8 +39,7 @@ namespace
 
 void printEntry(const key_t key, const int shmid, const bool verbose)
 {
-    std::printf("key=0x%08X shmid=%d",
-                static_cast<unsigned>(key), shmid);
+    std::printf("key=0x%08X shmid=%d", static_cast<unsigned>(key), shmid);
 
     if (verbose)
     {
@@ -53,6 +52,7 @@ void printEntry(const key_t key, const int shmid, const bool verbose)
                         static_cast<unsigned long>(status.shm_nattch),
                         static_cast<unsigned>(status.shm_perm.mode & 0777));
         }
+
     }
 
     std::printf("\n");
@@ -63,13 +63,12 @@ bool scanSegments(const bool verbose)
     std::ifstream table("/proc/sysvipc/shm");
     if (!table)
     {
-        std::fprintf(stderr, "cannot open /proc/sysvipc/shm: %s\n",
-                     std::strerror(errno));
+        std::fprintf(stderr, "cannot open /proc/sysvipc/shm: %s\n", std::strerror(errno));
         return false;
     }
 
     std::string line;
-    std::getline(table, line);   // column header
+    std::getline(table, line); // column header
 
     bool found = false;
 
@@ -81,10 +80,14 @@ bool scanSegments(const bool verbose)
         int shmid = 0;
 
         if (!(row >> key >> shmid))
+        {
             continue;
+        }
 
         if (!DexRobot::GCMServerRWMem::probeSegment(shmid))
+        {
             continue;
+        }
 
         printEntry(static_cast<key_t>(key), shmid, verbose);
         found = true;
@@ -99,10 +102,14 @@ bool lookupKey(const unsigned long keyValue, const bool verbose)
 
     const int shmid = ::shmget(key, 0, 0);
     if (shmid < 0)
+    {
         return false;
+    }
 
     if (!DexRobot::GCMServerRWMem::probeSegment(shmid))
+    {
         return false;
+    }
 
     printEntry(key, shmid, verbose);
     return true;
@@ -110,13 +117,12 @@ bool lookupKey(const unsigned long keyValue, const bool verbose)
 
 void printUsage(const char *program)
 {
-    std::printf(
-        "Usage: %s [options]\n"
-        "  --key <key>   look up a specific SysV key (decimal or 0x...);\n"
-        "                default is to scan /proc/sysvipc/shm\n"
-        "  --verbose     also print size, owner, attach count and mode\n"
-        "  -h, --help    show this help\n",
-        program);
+    std::printf("Usage: %s [options]\n"
+                "  --key <key>   look up a specific SysV key (decimal or 0x...);\n"
+                "                default is to scan /proc/sysvipc/shm\n"
+                "  --verbose     also print size, owner, attach count and mode\n"
+                "  -h, --help    show this help\n",
+                program);
 }
 
 } // namespace
@@ -140,6 +146,7 @@ int main(int argc, char **argv)
                 std::fprintf(stderr, "invalid key '%s'\n", argv[i]);
                 return 2;
             }
+
             haveKey = true;
         }
         else if (arg == "--verbose")
@@ -156,6 +163,7 @@ int main(int argc, char **argv)
             printUsage(argv[0]);
             return 2;
         }
+
     }
 
     const bool found = haveKey ? lookupKey(key, verbose) : scanSegments(verbose);

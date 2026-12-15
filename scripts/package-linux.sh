@@ -68,14 +68,17 @@ for name in gcm4dr.ini devices.ini; do
 done
 install -m644 "$build/gcm4dexrobot.service" "$stage/lib/systemd/system/"
 printf '/usr/lib/dexrobot\n' > "$stage/etc/ld.so.conf.d/dexrobot.conf"
-cp -a "$root/docs/." "$stage/usr/share/doc/dexrobot/"
+while IFS= read -r -d '' doc; do
+    [[ -f "$root/$doc" ]] || continue
+    install -Dm644 "$root/$doc" "$stage/usr/share/doc/dexrobot/${doc#docs/}"
+done < <(git -C "$root" ls-files -z docs)
 install -m644 "$root/LICENSE.md" "$stage/usr/share/doc/dexrobot/"
 install -d "$stage/usr/share/doc/dexrobot/LICENSES"
 install -m644 "$root/LICENSES/GPL-3.0.txt" "$root/LICENSES/Apache-2.0.txt" \
     "$stage/usr/share/doc/dexrobot/LICENSES/"
 install -m644 "$root/contrib/soem/LICENSE.md" "$stage/usr/share/doc/dexrobot/SOEM-LICENSE.md"
 cd "$output"
-cpack --config "$root/packaging/linux/CPackConfig.cmake" -G "$generator" \
+GCM_STAGE="$stage" cpack --config "$root/packaging/linux/CPackConfig.cmake" -G "$generator" \
     -D "GCM_STAGE=$stage" -D "CPACK_PACKAGE_VERSION=$version" \
     -D "CPACK_PACKAGE_DIRECTORY=$output"
 find . -maxdepth 1 -type f -name "gcm4dexrobot-$version-*.$format" -exec sha256sum {} \; > "SHA256SUMS-$format.txt"

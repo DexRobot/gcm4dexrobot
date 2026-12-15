@@ -1,15 +1,15 @@
 /**
-* Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
-*
-* This software is dual-licensed under GPLv3 and a commercial
-* license. See the file LICENSE.md distributed with this software for
-* full license information.
-*
-* Date: Oct 23rd, 2026
-* Author: Zuo, Ruoyu
-*         Sheng, Xiaolong
-*
-**/
+ * Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+ *
+ * This software is dual-licensed under GPLv3 and a commercial
+ * license. See the file LICENSE.md distributed with this software for
+ * full license information.
+ *
+ * Date: Oct 23rd, 2026
+ * Author: Zuo, Ruoyu
+ *         Sheng, Xiaolong
+ *
+ **/
 
 #pragma once
 
@@ -59,16 +59,16 @@ namespace DexRobot::EC
 
 class ECAdapter final : public IConnAdapter
 {
-public:
+  public:
     using PTR = std::shared_ptr<ECAdapter>;
 
-private:
+  private:
     // One slave inside one device-group segment. Offsets are group-local.
     struct GroupSlave
     {
-        uint16_t slave = 0;         // global SOEM slave index
-        uint16_t inputOffset = 0;   // offset into the group's input image
-        uint16_t outputOffset = 0;  // offset into the group's output image
+        uint16_t slave = 0;        // global SOEM slave index
+        uint16_t inputOffset = 0;  // offset into the group's input image
+        uint16_t outputOffset = 0; // offset into the group's output image
     };
 
     // Runtime resources of one active product-wise device group (for example
@@ -77,22 +77,22 @@ private:
     struct GroupRuntime
     {
         std::string name;
-        uint32_t    key = 0;
-        bool        primary = false;
-        uint16_t    inputBytes = 0;
-        uint16_t    outputBytes = 0;
+        uint32_t key = 0;
+        bool primary = false;
+        uint16_t inputBytes = 0;
+        uint16_t outputBytes = 0;
         std::vector<GroupSlave> members;
-        std::vector<uint8_t>    inputImage;
-        std::vector<uint8_t>    outputImage;
+        std::vector<uint8_t> inputImage;
+        std::vector<uint8_t> outputImage;
 
         // Identity signature used to decide whether a segment can be reused
         // across a live topology update.
         std::string identitySignature;
 
         std::unique_ptr<GCMServerRWMem> rwMem;
-        std::thread                     sdoThread;
-        std::atomic<bool>               sdoRunning{false};
-        bool                            publishWarned{false};
+        std::thread sdoThread;
+        std::atomic<bool> sdoRunning{false};
+        bool publishWarned{false};
     };
 
     enum class ScanResult
@@ -126,8 +126,9 @@ private:
     bool initializeGroups(std::string &error);
     bool liveUpdateGroups(std::string &error);
     bool groupsHealthy();
-    void supervisorFailure(ErrorCode code, FaultDomain domain,
-                           std::string detail, std::string remedy);
+    bool topologyMatchesConfiguredSlaves();
+    void supervisorFailure(ErrorCode code, FaultDomain domain, std::string detail,
+                           std::string remedy);
     void waitSupervisor();
 
     void applyPdoOutputs(GroupRuntime &group);
@@ -145,25 +146,22 @@ private:
     // there is only one mailbox client per group. The PDO thread keeps
     // driving the cyclic mailbox handler. Transfers are serialized globally
     // because SOEM exposes a single FOEhook per context.
-    bool processFoeRequest(GroupRuntime &group,
-                           const grcm_foe_request &request,
-                           uint64_t sequence);
-    static int foeHookTrampoline(uint16_t slave, int packetnumber,
-                                 int datasize);
+    bool processFoeRequest(GroupRuntime &group, const grcm_foe_request &request, uint64_t sequence);
+    static int foeHookTrampoline(uint16_t slave, int packetnumber, int datasize);
     int onFoeProgress(uint16_t slave, int packetnumber, int datasize);
 
     struct FoeTransfer
     {
         GCMServerRWMem *rw = nullptr;
-        uint64_t        sequence = 0;
-        uint64_t        totalBytes = 0;
-        uint16_t        slave = 0;
-        uint32_t        percent = 0;
+        uint64_t sequence = 0;
+        uint64_t totalBytes = 0;
+        uint16_t slave = 0;
+        uint32_t percent = 0;
     };
 
-public:
+  public:
     ECAdapter() = delete;
-    explicit ECAdapter(const std::string & interface);
+    explicit ECAdapter(const std::string &interface);
     ~ECAdapter() override;
 
     AdapterType type() override;
@@ -173,7 +171,7 @@ public:
     void listen(bool enable) override;
     [[nodiscard]] bool isListening() const override;
 
-    bool requestState(uint16_t state, ConnectStage stage, ErrorInfo* err);
+    bool requestState(uint16_t state, ConnectStage stage, ErrorInfo *err);
 
     // Optional external stop source polled by the supervisor (for example a
     // volatile sig_atomic_t flag set from a signal handler). The pointer must
@@ -185,11 +183,11 @@ public:
     // cannot be opened.
     void setIpcConfigFile(std::string path);
 
-private:
+  private:
     struct Config
     {
         uint16_t cycleUs = 1000;
-        bool     dcSync  = true;
+        bool dcSync = true;
 
         // SDO keeps its own thread per device group, but the PDO thread owns
         // the bus and paces the mailbox. With the cyclic mailbox transport
@@ -197,15 +195,15 @@ private:
         // mailbox datagrams per cycle, after the process-data exchange and
         // only while at least sdoMailboxGuardUs remains before the next
         // cycle.
-        bool     sdoCyclicMailbox      = true;
+        bool sdoCyclicMailbox = true;
         uint16_t sdoMailboxOpsPerCycle = 1;
-        uint32_t sdoMailboxGuardUs     = 200;
-        uint32_t sdoCyclicTimeoutUs    = 20000;  // per-response wait, cyclic
+        uint32_t sdoMailboxGuardUs = 200;
+        uint32_t sdoCyclicTimeoutUs = 20000; // per-response wait, cyclic
 
         // Fallback when cyclic mailboxes are unavailable or PDO is not
         // listening: one blocking mailbox exchange, bounded by this wait so
         // the shared bus cannot be held for long.
-        uint32_t sdoBlockingTimeoutUs  = 1200;
+        uint32_t sdoBlockingTimeoutUs = 1200;
 
         // Global identity policy from [global]. Completeness is per device
         // group (`strict_complete` in devices.ini). Safe default: if no
@@ -233,36 +231,43 @@ private:
             pthread_mutex_destroy(&mutex);
         }
 
-        void lock() { pthread_mutex_lock(&mutex); }
-        void unlock() { pthread_mutex_unlock(&mutex); }
+        void lock()
+        {
+            pthread_mutex_lock(&mutex);
+        }
+
+        void unlock()
+        {
+            pthread_mutex_unlock(&mutex);
+        }
 
         pthread_mutex_t mutex{};
     };
 
     struct Bus
     {
-        ecx_contextt ctx {};
-        uint8_t      ioMap[4096] = {};
-        uint16_t     expectedWkc = 0;
-        BusMutex     mtx;             // serializes PDO and SDO bus access
+        ecx_contextt ctx{};
+        uint8_t ioMap[4096] = {};
+        uint16_t expectedWkc = 0;
+        BusMutex mtx; // serializes PDO and SDO bus access
     };
 
     struct Runtime
     {
-        std::atomic<bool>     opened{false};
-        std::atomic<bool>     running{false};
-        std::atomic<bool>     pdoHealthy{false};
+        std::atomic<bool> opened{false};
+        std::atomic<bool> running{false};
+        std::atomic<bool> pdoHealthy{false};
         std::atomic<uint16_t> lastWkc{0};
-        std::thread           thread;
+        std::thread thread;
     };
 
     bool deviceValidation(const Bus &bus);
 
-    Config                cfg;
-    GCMServerRWMemConfig  ipcConfig;
-    Bus                   bus;
+    Config cfg;
+    GCMServerRWMemConfig ipcConfig;
+    Bus bus;
     std::vector<EcSlaveInfo> slaves;
-    Runtime               runtime;
+    Runtime runtime;
 
     std::atomic<bool> stopRequested{false};
 
@@ -272,27 +277,27 @@ private:
 
     // devices.ini is the sole identity/completeness declaration source.
     DeviceManifest deviceManifest;
-    bool           deviceManifestAvailable{false};
+    bool deviceManifestAvailable{false};
 
     // Result of deviceValidation(), consumed by the supervisor.
-    bool        deviceValidationWaiting{false};
-    bool        deviceValidationIncomplete{false};
-    ErrorCode   deviceValidationCode{ErrorCode::ERR_DEV_TYPE_MISMATCH};
+    bool deviceValidationWaiting{false};
+    bool deviceValidationIncomplete{false};
+    ErrorCode deviceValidationCode{ErrorCode::ERR_DEV_TYPE_MISMATCH};
     FaultDomain deviceValidationDomain{FaultDomain::Device};
     std::string deviceValidationError;
     std::string deviceValidationRemedy;
 
     // Suppresses repeated per-slave logs while scanning.
-    std::string           lastValidationSignature;
+    std::string lastValidationSignature;
     std::vector<uint32_t> declarationWarnedVendors;
 
     // Active device groups and their registry/discovery state.
     std::vector<std::unique_ptr<GroupRuntime>> groups;
-    std::shared_ptr<GrcmRegistry>              registry;
+    std::shared_ptr<GrcmRegistry> registry;
 
     // FoE is global to the SOEM context (one FOEhook), so only one transfer
     // runs at a time even when several groups are active.
-    std::mutex  foeMtx;
+    std::mutex foeMtx;
     FoeTransfer activeFoe;
 
     // Keeps the legacy fixed key on the same group across live updates.
@@ -300,13 +305,14 @@ private:
 
     // Supervisor thread: owns scanning, validation, bus state transitions and
     // group resource creation/destruction. start() returns after it starts.
-    std::thread             supervisorThread;
-    std::atomic<bool>       supervisorRunning{false};
-    std::atomic<bool>       listenEnabled{false};
-    std::mutex              supervisorMtx;
+    std::thread supervisorThread;
+    std::atomic<bool> supervisorRunning{false};
+    std::atomic<bool> listenEnabled{false};
+    std::mutex supervisorMtx;
     std::condition_variable supervisorCv;
-    int                     unhealthyChecks{0};
-    std::string             lastSupervisorError;
+    int unhealthyChecks{0};
+    int topologyMismatchChecks{0};
+    std::string lastSupervisorError;
 
     // True when at least one slave was switched to SOEM's cyclic mailbox
     // transport; the PDO thread then drives ecx_mbxhandler().
@@ -319,4 +325,4 @@ private:
     bool busQueuesInitialized{false};
 };
 
-}
+} // namespace DexRobot::EC

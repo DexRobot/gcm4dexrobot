@@ -1,17 +1,17 @@
 /**
-* Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
-*
-* This software is dual-licensed under GPLv3 and a commercial
-* license. See the file LICENSE.md distributed with this software for
-* full license information.
-*
-* GCM CLI console: PDO/SDO/CoE and runtime IO map.
-*
-* Attaches to an active product-wise device group, displays the latest PDO
-* input image and per-slave slices, sends output PDO images, and performs
-* synchronous SDO reads/writes. Hex fields accept spaces, newlines, commas,
-* and 0x prefixes.
-**/
+ * Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+ *
+ * This software is dual-licensed under GPLv3 and a commercial
+ * license. See the file LICENSE.md distributed with this software for
+ * full license information.
+ *
+ * GCM CLI console: PDO/SDO/CoE and runtime IO map.
+ *
+ * Attaches to an active product-wise device group, displays the latest PDO
+ * input image and per-slave slices, sends output PDO images, and performs
+ * synchronous SDO reads/writes. Hex fields accept spaces, newlines, commas,
+ * and 0x prefixes.
+ **/
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -106,17 +106,28 @@ QString resultName(const grcm_result result)
 {
     switch (result)
     {
-        case GRCM_OK:            return "OK";
-        case GRCM_ERR_ATTACH:    return "ATTACH";
-        case GRCM_ERR_PROTOCOL:  return "PROTOCOL";
-        case GRCM_ERR_QUEUE:     return "QUEUE";
-        case GRCM_ERR_INVALID:   return "INVALID";
-        case GRCM_ERR_NOT_READY: return "NOT_READY";
-        case GRCM_ERR_INTERNAL:  return "INTERNAL";
-        case GRCM_NO_DATA:       return "NO_DATA";
-        case GRCM_ERR_TIMEOUT:   return "TIMEOUT";
-        default:                 return QString("UNKNOWN(%1)").arg(result);
+    case GRCM_OK:
+        return "OK";
+    case GRCM_ERR_ATTACH:
+        return "ATTACH";
+    case GRCM_ERR_PROTOCOL:
+        return "PROTOCOL";
+    case GRCM_ERR_QUEUE:
+        return "QUEUE";
+    case GRCM_ERR_INVALID:
+        return "INVALID";
+    case GRCM_ERR_NOT_READY:
+        return "NOT_READY";
+    case GRCM_ERR_INTERNAL:
+        return "INTERNAL";
+    case GRCM_NO_DATA:
+        return "NO_DATA";
+    case GRCM_ERR_TIMEOUT:
+        return "TIMEOUT";
+    default:
+        return QString("UNKNOWN(%1)").arg(result);
     }
+
 }
 
 QString hex32(const quint32 value)
@@ -127,7 +138,9 @@ QString hex32(const quint32 value)
 QString toHex(const uint8_t *data, const int length)
 {
     if (data == nullptr || length <= 0)
+    {
         return {};
+    }
 
     QString out;
     out.reserve(length * 3 + length / 16);
@@ -137,8 +150,12 @@ QString toHex(const uint8_t *data, const int length)
         out += QString("%1").arg(data[i], 2, 16, QChar('0')).toUpper();
         out += ' ';
         if ((i % 16) == 15 && i + 1 < length)
+        {
             out += '\n';
+        }
+
     }
+
     return out.trimmed();
 }
 
@@ -148,16 +165,20 @@ QString toHex(const QByteArray &data)
                  static_cast<int>(data.size()));
 }
 
-QString compactHex(const uint8_t *data, const int length,
-                   const int maxBytes = 32)
+QString compactHex(const uint8_t *data, const int length, const int maxBytes = 32)
 {
     if (data == nullptr || length <= 0)
+    {
         return {};
+    }
 
     const int shown = std::min(length, maxBytes);
     QString out = toHex(data, shown);
     if (length > shown)
+    {
         out += " ...";
+    }
+
     return out;
 }
 
@@ -179,25 +200,24 @@ bool parseHex(const QString &text, QByteArray &out, QString &error)
 
 class TaskThread final : public QThread
 {
-public:
-    explicit TaskThread(std::function<void()> task)
-        : task_(std::move(task))
+  public:
+    explicit TaskThread(std::function<void()> task) : task_(std::move(task))
     {
     }
 
-protected:
+  protected:
     void run() override
     {
         task_();
     }
 
-private:
+  private:
     std::function<void()> task_;
 };
 
 class CliConsoleWindow final : public QMainWindow
 {
-public:
+  public:
     CliConsoleWindow()
     {
         setWindowTitle("GCM CLI Console");
@@ -207,7 +227,12 @@ public:
 
         pollTimer_ = new QTimer(this);
         pollTimer_->setInterval(50);
-        connect(pollTimer_, &QTimer::timeout, this, [this] { refreshPdo(); });
+        connect(pollTimer_, &QTimer::timeout, this,
+                [this]
+                {
+                    refreshPdo();
+                });
+
         pollTimer_->start();
 
         refreshGroups();
@@ -219,7 +244,7 @@ public:
         disconnectGroup();
     }
 
-private:
+  private:
     QWidget *buildUi()
     {
         auto *page = new QWidget(this);
@@ -240,14 +265,24 @@ private:
         layout->addLayout(top);
 
         connect(refreshButton_, &QPushButton::clicked, this,
-                [this] { refreshGroups(); });
-        connect(connectButton_, &QPushButton::clicked, this, [this]
-        {
-            if (client_ != nullptr)
-                disconnectGroup();
-            else
-                connectGroup();
-        });
+                [this]
+                {
+                    refreshGroups();
+                });
+
+        connect(connectButton_, &QPushButton::clicked, this,
+                [this]
+                {
+                    if (client_ != nullptr)
+                    {
+                        disconnectGroup();
+                    }
+                    else
+                    {
+                        connectGroup();
+                    }
+
+                });
 
         tabs_ = new QTabWidget(page);
         tabs_->addTab(buildPdoTab(), "PDO");
@@ -259,8 +294,7 @@ private:
         return page;
     }
 
-    QPlainTextEdit *addMappingWindow(QWidget *parent, QVBoxLayout *layout,
-                                     const QString &title)
+    QPlainTextEdit *addMappingWindow(QWidget *parent, QVBoxLayout *layout, const QString &title)
     {
         auto *dialog = new QDialog(this);
         dialog->setWindowTitle(title);
@@ -270,12 +304,14 @@ private:
         dialogLayout->addWidget(view);
         auto *button = new QPushButton("Show " + title, parent);
         layout->addWidget(button);
-        connect(button, &QPushButton::clicked, this, [dialog]
-        {
-            dialog->show();
-            dialog->raise();
-            dialog->activateWindow();
-        });
+        connect(button, &QPushButton::clicked, this,
+                [dialog]
+                {
+                    dialog->show();
+                    dialog->raise();
+                    dialog->activateWindow();
+                });
+
         return view;
     }
 
@@ -296,20 +332,33 @@ private:
         layout->addLayout(infoRow);
 
         auto *slaveFilter = new QLineEdit(page);
-        slaveFilter->setPlaceholderText("Filter slaves by number, name, vendor or product; Ctrl/Shift selects multiple nodes");
+        slaveFilter->setPlaceholderText(
+            "Filter slaves by number, name, vendor or product; Ctrl/Shift selects multiple nodes");
         layout->addWidget(slaveFilter);
         pdoNodes_ = new QListWidget(page);
         pdoNodes_->setSelectionMode(QAbstractItemView::ExtendedSelection);
         pdoNodes_->setMaximumHeight(110);
         layout->addWidget(pdoNodes_);
-        connect(slaveFilter, &QLineEdit::textChanged, this, [this](const QString &text)
-        {
-            for (int row = 0; row < pdoNodes_->count(); ++row)
-                pdoNodes_->item(row)->setHidden(!pdoNodes_->item(row)->data(Qt::UserRole + 1).toString().contains(text, Qt::CaseInsensitive));
-            applyPdoSelection();
-        });
+        connect(slaveFilter, &QLineEdit::textChanged, this,
+                [this](const QString &text)
+                {
+                    for (int row = 0; row < pdoNodes_->count(); ++row)
+                    {
+                        pdoNodes_->item(row)->setHidden(!pdoNodes_->item(row)
+                                                             ->data(Qt::UserRole + 1)
+                                                             .toString()
+                                                             .contains(text, Qt::CaseInsensitive));
+                    }
+
+                    applyPdoSelection();
+                });
+
         connect(pdoNodes_, &QListWidget::itemSelectionChanged, this,
-                [this] { applyPdoSelection(); });
+                [this]
+                {
+                    applyPdoSelection();
+                });
+
         auto *pdoPanels = new QSplitter(Qt::Vertical, page);
         pdoPanels->setChildrenCollapsible(false);
         auto *split = new QSplitter(Qt::Horizontal, pdoPanels);
@@ -331,10 +380,12 @@ private:
         inputHeaderFont.setBold(true);
         pdoInputTable_->horizontalHeader()->setFont(inputHeaderFont);
         for (int column = 0; column < 4; ++column)
+        {
             pdoInputTable_->horizontalHeaderItem(column)->setFont(inputHeaderFont);
+        }
+
         inputLayout->addWidget(pdoInputTable_, 1);
-        pdoInputMapping_ = addMappingWindow(inputGroup, inputLayout,
-                                           "Active TxPDO mapping");
+        pdoInputMapping_ = addMappingWindow(inputGroup, inputLayout, "Active TxPDO mapping");
 
         auto *outputGroup = new QGroupBox("PDO output image (client -> server)", split);
         auto *outputLayout = new QVBoxLayout(outputGroup);
@@ -345,7 +396,10 @@ private:
         pdoOutputTable_->horizontalHeader()->setFont(headerFont);
         pdoOutputTable_->verticalHeader()->setFont(headerFont);
         for (int column = 0; column < 4; ++column)
+        {
             pdoOutputTable_->horizontalHeaderItem(column)->setFont(headerFont);
+        }
+
         pdoOutputTable_->horizontalHeader()->setStretchLastSection(false);
         pdoOutputTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
         pdoOutputTable_->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -360,13 +414,15 @@ private:
         controlLayout->setContentsMargins(0, 0, 0, 0);
         outputBody->addWidget(controls);
         outputLayout->addLayout(outputBody, 1);
-        pdoOutputMapping_ = addMappingWindow(controls, controlLayout,
-                                            "Active RxPDO mapping");
+        pdoOutputMapping_ = addMappingWindow(controls, controlLayout, "Active RxPDO mapping");
         split->setStretchFactor(0, 3);
         split->setStretchFactor(1, 7);
         split->setSizes({360, 840});
         connect(pdoOutputTable_, &QTableWidget::cellChanged, this,
-                [this](int, int) { refreshOutputMappingValues(); });
+                [this](int, int)
+                {
+                    refreshOutputMappingValues();
+                });
 
         auto *sendRow = new QVBoxLayout();
         sendRow->addWidget(new QLabel("Slave mask (hex, 0 = selected):", outputGroup));
@@ -376,7 +432,8 @@ private:
 
         auto *sendFull = new QPushButton("Send full image", outputGroup);
         auto *useLatest = new QPushButton("Use latest output", outputGroup);
-        useLatest->setToolTip("Load the master output image into the editor. This is not device SDO readback.");
+        useLatest->setToolTip(
+            "Load the master output image into the editor. This is not device SDO readback.");
         auto *zero = new QPushButton("Reset", outputGroup);
         sendRow->addWidget(sendFull);
         sendRow->addWidget(useLatest);
@@ -390,24 +447,31 @@ private:
         controlLayout->addWidget(driveReadback_, 1);
 
         connect(sendFull, &QPushButton::clicked, this,
-                [this] { sendFullOutput(); });
-        connect(useLatest, &QPushButton::clicked, this, [this]
-        {
-            if (!lastFrameValid_)
-            {
-                statusBar()->showMessage("No PDO frame received yet.", 3000);
-                return;
-            }
-            outputImage_ = QByteArray(
-                reinterpret_cast<const char *>(lastFrame_.outputs),
-                outputLength_);
-            populateOutputTable(outputImage_);
-        });
-        connect(zero, &QPushButton::clicked, this, [this]
-        {
-            outputImage_ = QByteArray(outputLength_, '\0');
-            populateOutputTable(outputImage_);
-        });
+                [this]
+                {
+                    sendFullOutput();
+                });
+
+        connect(useLatest, &QPushButton::clicked, this,
+                [this]
+                {
+                    if (!lastFrameValid_)
+                    {
+                        statusBar()->showMessage("No PDO frame received yet.", 3000);
+                        return;
+                    }
+
+                    outputImage_ = QByteArray(reinterpret_cast<const char *>(lastFrame_.outputs),
+                                              outputLength_);
+                    populateOutputTable(outputImage_);
+                });
+
+        connect(zero, &QPushButton::clicked, this,
+                [this]
+                {
+                    outputImage_ = QByteArray(outputLength_, '\0');
+                    populateOutputTable(outputImage_);
+                });
 
         split->addWidget(inputGroup);
         split->addWidget(outputGroup);
@@ -441,9 +505,16 @@ private:
         slaveOutLayout->addLayout(slaveButtons);
 
         connect(loadSlice, &QPushButton::clicked, this,
-                [this] { loadSelectedSlice(); });
+                [this]
+                {
+                    loadSelectedSlice();
+                });
+
         connect(sendSlice, &QPushButton::clicked, this,
-                [this] { sendSelectedSlave(); });
+                [this]
+                {
+                    sendSelectedSlave();
+                });
 
         slaveSplit->addWidget(slaveInGroup);
         slaveSplit->addWidget(slaveOutGroup);
@@ -458,9 +529,11 @@ private:
             "scroll to see additional lines. The frame header reports the byte count.");
 
         connect(pdoSlaveCombo_,
-                static_cast<void (QComboBox::*)(int)>(
-                    &QComboBox::currentIndexChanged),
-                this, [this](int) { updateSelectedSlaveView(); });
+                static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), this,
+                [this](int)
+                {
+                    updateSelectedSlaveView();
+                });
 
         return page;
     }
@@ -502,14 +575,17 @@ private:
         form->addRow("Timeout", sdoTimeout_);
 
         sdoDataEdit_ = makeHexView(formBox, false);
-        sdoDataEdit_->setPlaceholderText(
-            "Write data in hex. Ignored for reads. Up to 256 bytes.");
+        sdoDataEdit_->setPlaceholderText("Write data in hex. Ignored for reads. Up to 256 bytes.");
         sdoDataEdit_->setMaximumHeight(120);
         form->addRow("Data", sdoDataEdit_);
 
         sdoGo_ = new QPushButton("Execute", formBox);
         form->addRow(QString(), sdoGo_);
-        connect(sdoGo_, &QPushButton::clicked, this, [this] { startSdo(); });
+        connect(sdoGo_, &QPushButton::clicked, this,
+                [this]
+                {
+                    startSdo();
+                });
 
         layout->addWidget(formBox);
 
@@ -519,14 +595,30 @@ private:
         sdoSchemaView_->setMaximumHeight(200);
         schemaLayout->addWidget(sdoSchemaView_);
         layout->addWidget(schemaBox);
-        connect(sdoSlaveCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                this, [this](int) { updateSdoSchemaDescription(); });
+        connect(sdoSlaveCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+                [this](int)
+                {
+                    updateSdoSchemaDescription();
+                });
+
         connect(sdoIndex_, &QLineEdit::textChanged, this,
-                [this](const QString &) { updateSdoSchemaDescription(); });
-        connect(sdoSub_, QOverload<int>::of(&QSpinBox::valueChanged),
-                this, [this](int) { updateSdoSchemaDescription(); });
+                [this](const QString &)
+                {
+                    updateSdoSchemaDescription();
+                });
+
+        connect(sdoSub_, QOverload<int>::of(&QSpinBox::valueChanged), this,
+                [this](int)
+                {
+                    updateSdoSchemaDescription();
+                });
+
         connect(sdoComplete_, &QCheckBox::toggled, this,
-                [this](bool) { updateSdoSchemaDescription(); });
+                [this](bool)
+                {
+                    updateSdoSchemaDescription();
+                });
+
         updateSdoSchemaDescription();
 
         auto *resultBox = new QGroupBox("Result", page);
@@ -558,23 +650,43 @@ private:
         layout->addLayout(top);
 
         connect(coeReadButton_, &QPushButton::clicked, this,
-                [this] { readCoeInfo(); });
-        connect(coeSlaveCombo_, QOverload<int>::of(&QComboBox::activated),
-                this, [this](int) { readCoeInfo(); });
+                [this]
+                {
+                    readCoeInfo();
+                });
+
+        connect(coeSlaveCombo_, QOverload<int>::of(&QComboBox::activated), this,
+                [this](int)
+                {
+                    readCoeInfo();
+                });
+
         connect(exportButton, &QPushButton::clicked, this,
-                [this] { exportEsi(); });
+                [this]
+                {
+                    exportEsi();
+                });
+
         connect(previewButton, &QPushButton::clicked, this,
-                [this] { previewEsi(); });
+                [this]
+                {
+                    previewEsi();
+                });
 
         auto *vertical = new QSplitter(Qt::Vertical, page);
 
         auto *ioGroup = new QGroupBox("IO map (runtime group layout)", vertical);
         auto *ioLayout = new QVBoxLayout(ioGroup);
         ioMapTable_ = new QTableWidget(0, 9, ioGroup);
-        ioMapTable_->setHorizontalHeaderLabels(
-            QStringList() << "Slave" << "Type" << "Vendor" << "Product"
-                          << "Revision" << "In off/len" << "Out off/len"
-                          << "Input hex" << "Output hex");
+        ioMapTable_->setHorizontalHeaderLabels(QStringList() << "Slave"
+                                                             << "Type"
+                                                             << "Vendor"
+                                                             << "Product"
+                                                             << "Revision"
+                                                             << "In off/len"
+                                                             << "Out off/len"
+                                                             << "Input hex"
+                                                             << "Output hex");
         ioMapTable_->horizontalHeader()->setStretchLastSection(true);
         ioMapTable_->verticalHeader()->setVisible(false);
         ioMapTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -587,8 +699,8 @@ private:
         auto *coeGroup = new QGroupBox("CoE information", lower);
         auto *coeLayout = new QVBoxLayout(coeGroup);
         coeTable_ = new QTableWidget(0, 2, coeGroup);
-        coeTable_->setHorizontalHeaderLabels(
-            QStringList() << "Object" << "Value");
+        coeTable_->setHorizontalHeaderLabels(QStringList() << "Object"
+                                                           << "Value");
         coeTable_->horizontalHeader()->setStretchLastSection(true);
         coeTable_->verticalHeader()->setVisible(false);
         coeTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -598,8 +710,10 @@ private:
         auto *logGroup = new QGroupBox("CoE / SDO log", lower);
         auto *logLayout = new QVBoxLayout(logGroup);
         coeLog_ = new QTableWidget(0, 4, logGroup);
-        coeLog_->setHorizontalHeaderLabels(
-            QStringList() << "Time" << "Slave" << "Object" << "Result");
+        coeLog_->setHorizontalHeaderLabels(QStringList() << "Time"
+                                                         << "Slave"
+                                                         << "Object"
+                                                         << "Result");
         coeLog_->horizontalHeader()->setStretchLastSection(true);
         coeLog_->verticalHeader()->setVisible(false);
         coeLog_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -611,8 +725,7 @@ private:
         auto *esiGroup = new QWidget(esiDock_);
         auto *esiLayout = new QVBoxLayout(esiGroup);
         esiPreview_ = makeHexView(esiGroup, true);
-        esiPreview_->setPlaceholderText(
-            "Select an EC slave and press 'Preview ESI (selected)'.");
+        esiPreview_->setPlaceholderText("Select an EC slave and press 'Preview ESI (selected)'.");
         esiLayout->addWidget(esiPreview_);
         auto *searchRow = new QHBoxLayout();
         auto *search = new QLineEdit(esiGroup);
@@ -628,9 +741,11 @@ private:
         auto findText = [this, search, searchStatus](bool backwards)
         {
             if (search->text().isEmpty())
+            {
                 return;
-            const auto flags = backwards ? QTextDocument::FindBackward
-                                         : QTextDocument::FindFlags{};
+            }
+
+            const auto flags = backwards ? QTextDocument::FindBackward : QTextDocument::FindFlags{};
             bool found = esiPreview_->find(search->text(), flags);
             if (!found)
             {
@@ -639,17 +754,35 @@ private:
                 esiPreview_->setTextCursor(cursor);
                 found = esiPreview_->find(search->text(), flags);
             }
+
             searchStatus->setText(found ? "" : "Not found");
         };
-        connect(next, &QPushButton::clicked, this, [findText] { findText(false); });
-        connect(previous, &QPushButton::clicked, this, [findText] { findText(true); });
-        connect(search, &QLineEdit::returnPressed, this, [findText] { findText(false); });
+
+        connect(next, &QPushButton::clicked, this,
+                [findText]
+                {
+                    findText(false);
+                });
+
+        connect(previous, &QPushButton::clicked, this,
+                [findText]
+                {
+                    findText(true);
+                });
+
+        connect(search, &QLineEdit::returnPressed, this,
+                [findText]
+                {
+                    findText(false);
+                });
+
         esiDock_->setWidget(esiGroup);
         addDockWidget(Qt::RightDockWidgetArea, esiDock_);
         esiDock_->hide();
 
         mappingReport_ = makeHexView(page, true);
-        mappingReport_->setPlaceholderText("Read CoE info to retrieve active TxPDO and RxPDO mappings.");
+        mappingReport_->setPlaceholderText(
+            "Read CoE info to retrieve active TxPDO and RxPDO mappings.");
         vertical->addWidget(mappingReport_);
         vertical->addWidget(lower);
         vertical->setStretchFactor(0, 2);
@@ -671,10 +804,14 @@ private:
         layout->addWidget(descriptorView_);
 
         slaveTable_ = new QTableWidget(0, 8, page);
-        slaveTable_->setHorizontalHeaderLabels(
-            QStringList() << "Slave" << "Type" << "Vendor" << "Product"
-                          << "Revision" << "In off" << "In len"
-                          << "Out off/len");
+        slaveTable_->setHorizontalHeaderLabels(QStringList() << "Slave"
+                                                             << "Type"
+                                                             << "Vendor"
+                                                             << "Product"
+                                                             << "Revision"
+                                                             << "In off"
+                                                             << "In len"
+                                                             << "Out off/len");
         slaveTable_->horizontalHeader()->setStretchLastSection(true);
         slaveTable_->verticalHeader()->setVisible(false);
         slaveTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -703,12 +840,10 @@ private:
     {
         std::array<grcm_group_info, GRCM_MAX_GROUPS> groups{};
         size_t count = 0;
-        const grcm_result rc =
-            grcm_client_list_groups(groups.data(), groups.size(), &count);
+        const grcm_result rc = grcm_client_list_groups(groups.data(), groups.size(), &count);
         if (rc != GRCM_OK)
         {
-            statusBar()->showMessage(
-                QString("Cannot list groups: %1").arg(resultName(rc)), 5000);
+            statusBar()->showMessage(QString("Cannot list groups: %1").arg(resultName(rc)), 5000);
             return;
         }
 
@@ -716,72 +851,76 @@ private:
         groupCombo_->clear();
         for (size_t i = 0; i < count; ++i)
         {
-            if (groups[i].state != GRCM_GROUP_ACTIVE
-                || groups[i].name[0] == '\0')
+            if (groups[i].state != GRCM_GROUP_ACTIVE || groups[i].name[0] == '\0')
             {
                 continue;
             }
+
             groupCombo_->addItem(QString::fromUtf8(groups[i].name));
         }
 
         const int index = groupCombo_->findText(selected);
         if (index >= 0)
+        {
             groupCombo_->setCurrentIndex(index);
+        }
         else if (groupCombo_->count() > 0)
+        {
             groupCombo_->setCurrentIndex(0);
+        }
 
         if (groupCombo_->count() == 0)
+        {
             statusBar()->showMessage("No active device group.", 4000);
+        }
         else
-            statusBar()->showMessage(
-                QString("%1 active group(s).").arg(groupCombo_->count()), 3000);
+        {
+            statusBar()->showMessage(QString("%1 active group(s).").arg(groupCombo_->count()),
+                                     3000);
+        }
+
     }
 
     void connectGroup()
     {
         if (groupCombo_->count() == 0)
         {
-            QMessageBox::warning(this, "Connect",
-                                 "No active device group is published.");
+            QMessageBox::warning(this, "Connect", "No active device group is published.");
             return;
         }
 
         const QByteArray group = groupCombo_->currentText().toUtf8();
         grcm_client_t *client = nullptr;
-        const grcm_result rc =
-            grcm_client_open_group(&client, group.constData());
+        const grcm_result rc = grcm_client_open_group(&client, group.constData());
         if (rc != GRCM_OK || client == nullptr)
         {
             QMessageBox::critical(this, "Connect failed",
                                   QString("grcm_client_open_group('%1') failed: %2")
-                                      .arg(QString::fromUtf8(group),
-                                           resultName(rc)));
+                                      .arg(QString::fromUtf8(group), resultName(rc)));
             return;
         }
 
         uint8_t *descriptorData = nullptr;
         size_t descriptorSize = 0;
-        const grcm_result drc = grcm_client_get_descriptor(
-            client, &descriptorData, &descriptorSize);
+        const grcm_result drc =
+            grcm_client_get_descriptor(client, &descriptorData, &descriptorSize);
         if (drc != GRCM_OK || descriptorData == nullptr || descriptorSize == 0)
         {
             grcm_client_free(descriptorData);
             grcm_client_close(client);
             QMessageBox::critical(this, "Connect failed",
-                                  QString("Cannot read descriptor: %1")
-                                      .arg(resultName(drc)));
+                                  QString("Cannot read descriptor: %1").arg(resultName(drc)));
             return;
         }
 
         dexrobot::ipc::SegmentDescriptor descriptor;
-        const bool parsed = descriptor.ParseFromArray(
-            descriptorData, static_cast<int>(descriptorSize));
+        const bool parsed =
+            descriptor.ParseFromArray(descriptorData, static_cast<int>(descriptorSize));
         grcm_client_free(descriptorData);
         if (!parsed)
         {
             grcm_client_close(client);
-            QMessageBox::critical(this, "Connect failed",
-                                  "Cannot parse the SegmentDescriptor.");
+            QMessageBox::critical(this, "Connect failed", "Cannot parse the SegmentDescriptor.");
             return;
         }
 
@@ -873,11 +1012,10 @@ private:
         for (int i = 0; i < static_cast<int>(slaves_.size()); ++i)
         {
             const SlaveInfo &slave = slaves_[i];
-            const QString label =
-                QString("slave %1  %2  %3/%4")
-                    .arg(slave.slave)
-                    .arg(slave.type.isEmpty() ? "?" : slave.type)
-                    .arg(hex32(slave.vendor), hex32(slave.product));
+            const QString label = QString("slave %1  %2  %3/%4")
+                                      .arg(slave.slave)
+                                      .arg(slave.type.isEmpty() ? "?" : slave.type)
+                                      .arg(hex32(slave.vendor), hex32(slave.product));
             pdoSlaveCombo_->addItem(label, i);
             auto *node = new QListWidgetItem(pdoNodes_);
             node->setData(Qt::UserRole, slaves_[i].slave);
@@ -898,35 +1036,41 @@ private:
             pdoNodes_->setItemWidget(node, nodeWidget);
             connect(loadSchema, &QPushButton::clicked, this,
                     [this, slaveNumber = slave.slave]
-            {
-                const QString path = QFileDialog::getOpenFileName(
-                    this, QString("Load Schema — slave %1").arg(slaveNumber),
-                    QString(), "GCM schema (*.json)");
-                if (!path.isEmpty()) loadSlaveSchema(slaveNumber, path);
-            });
+                    {
+                        const QString path = QFileDialog::getOpenFileName(
+                            this, QString("Load Schema — slave %1").arg(slaveNumber), QString(),
+                            "GCM schema (*.json)");
+                        if (!path.isEmpty())
+                        {
+                            loadSlaveSchema(slaveNumber, path);
+                        }
+
+                    });
+
             sdoSlaveCombo_->addItem(label, i);
             coeSlaveCombo_->addItem(label, i);
         }
 
-        descriptorView_->setPlainText(QString(
-            "Group: %1\n"
-            "ABI: %2   data layout: %3\n"
-            "PDO: input %4 B, output %5 B\n"
-            "Queues: pdo %6, pdo out %7, sdo %8, sdo resp %9\n"
-            "FoE: %10 (max %11 B)\n"
-            "EC slaves in group: %12")
-            .arg(QString::fromStdString(descriptor.group_name()) + " on " + QString::fromStdString(descriptor.interface_name()))
-            .arg(descriptor.abi_version())
-            .arg(descriptor.data_layout_version())
-            .arg(config.pdo_input_bytes())
-            .arg(config.pdo_output_bytes())
-            .arg(config.pdo_queue_depth())
-            .arg(config.pdo_output_queue_depth())
-            .arg(config.sdo_queue_depth())
-            .arg(config.sdo_response_queue_depth())
-            .arg(descriptor.foe_supported() ? "supported" : "not supported")
-            .arg(descriptor.foe_max_image_bytes())
-            .arg(slaves_.size()));
+        descriptorView_->setPlainText(
+            QString("Group: %1\n"
+                    "ABI: %2   data layout: %3\n"
+                    "PDO: input %4 B, output %5 B\n"
+                    "Queues: pdo %6, pdo out %7, sdo %8, sdo resp %9\n"
+                    "FoE: %10 (max %11 B)\n"
+                    "EC slaves in group: %12")
+                .arg(QString::fromStdString(descriptor.group_name()) + " on " +
+                     QString::fromStdString(descriptor.interface_name()))
+                .arg(descriptor.abi_version())
+                .arg(descriptor.data_layout_version())
+                .arg(config.pdo_input_bytes())
+                .arg(config.pdo_output_bytes())
+                .arg(config.pdo_queue_depth())
+                .arg(config.pdo_output_queue_depth())
+                .arg(config.sdo_queue_depth())
+                .arg(config.sdo_response_queue_depth())
+                .arg(descriptor.foe_supported() ? "supported" : "not supported")
+                .arg(descriptor.foe_max_image_bytes())
+                .arg(slaves_.size()));
 
         slaveTable_->setRowCount(0);
         for (const SlaveInfo &slave : slaves_)
@@ -944,9 +1088,9 @@ private:
                 QString("%1 / %2").arg(slave.outOffset).arg(slave.outLength)};
             for (int column = 0; column < 8; ++column)
             {
-                slaveTable_->setItem(row, column,
-                                     new QTableWidgetItem(values[column]));
+                slaveTable_->setItem(row, column, new QTableWidgetItem(values[column]));
             }
+
         }
 
         ioMapTable_->setRowCount(0);
@@ -966,9 +1110,9 @@ private:
                 QStringLiteral("-")};
             for (int column = 0; column < 9; ++column)
             {
-                ioMapTable_->setItem(row, column,
-                                     new QTableWidgetItem(values[column]));
+                ioMapTable_->setItem(row, column, new QTableWidgetItem(values[column]));
             }
+
         }
 
         coeTable_->setRowCount(0);
@@ -984,6 +1128,7 @@ private:
             sdoSlaveCombo_->setCurrentIndex(0);
             coeSlaveCombo_->setCurrentIndex(0);
         }
+
     }
 
     void setConnectedState(const bool connected)
@@ -992,8 +1137,7 @@ private:
         groupCombo_->setEnabled(!connected);
         refreshButton_->setEnabled(!connected);
         connectButton_->setText(connected ? "Disconnect" : "Connect");
-        connectionLabel_->setText(
-            connected ? ("connected: " + groupName_) : "not connected");
+        connectionLabel_->setText(connected ? ("connected: " + groupName_) : "not connected");
         pdoInfo_->setText(connected ? "Waiting for PDO frames..." : "No frame.");
     }
 
@@ -1001,7 +1145,9 @@ private:
     void refreshPdo()
     {
         if (client_ == nullptr || pausePdo_->isChecked())
+        {
             return;
+        }
 
         grcm_pdo_frame frame{};
         const grcm_result rc = grcm_client_pdo_latest(client_, &frame);
@@ -1014,16 +1160,14 @@ private:
         lastFrame_ = frame;
         lastFrameValid_ = true;
 
-        pdoInfo_->setText(
-            QString("seq %1   wkc %2   t=%3 us   in %4 B   out %5 B")
-                .arg(frame.sequence)
-                .arg(frame.wkc)
-                .arg(frame.timestamp_us)
-                .arg(frame.input_length)
-                .arg(frame.output_length));
+        pdoInfo_->setText(QString("seq %1   wkc %2   t=%3 us   in %4 B   out %5 B")
+                              .arg(frame.sequence)
+                              .arg(frame.wkc)
+                              .arg(frame.timestamp_us)
+                              .arg(frame.input_length)
+                              .arg(frame.output_length));
 
-        const int inputLength = std::min<int>(
-            frame.input_length, static_cast<int>(inputLength_));
+        const int inputLength = std::min<int>(frame.input_length, static_cast<int>(inputLength_));
         updateInputTable(frame.inputs, inputLength);
         pdoInputMapping_->setPlainText(mappedFields(frame.inputs, inputLength, false));
         refreshOutputMappingValues();
@@ -1034,58 +1178,111 @@ private:
 
     void updateSdoSchemaDescription()
     {
-        if (!sdoSchemaView_) return;
-        const int selected = sdoSlaveCombo_->currentIndex() < 0
-            ? -1 : sdoSlaveCombo_->currentData().toInt();
+        if (!sdoSchemaView_)
+        {
+            return;
+        }
+
+        const int selected =
+            sdoSlaveCombo_->currentIndex() < 0 ? -1 : sdoSlaveCombo_->currentData().toInt();
         if (selected < 0 || selected >= static_cast<int>(slaves_.size()))
-        { sdoSchemaView_->setPlainText("Select a connected slave."); return; }
+        {
+            sdoSchemaView_->setPlainText("Select a connected slave.");
+            return;
+        }
+
         const auto schema = slaveSchemas_.value(slaves_[selected].slave);
         if (schema.isEmpty())
-        { sdoSchemaView_->setPlainText("Load a schema for this slave using Load Schema on the PDO page."); return; }
+        {
+            sdoSchemaView_->setPlainText(
+                "Load a schema for this slave using Load Schema on the PDO page.");
+            return;
+        }
+
         bool ok = false;
         const uint index = sdoIndex_->text().trimmed().toUInt(&ok, 0);
         if (!ok || index > 65535)
-        { sdoSchemaView_->setPlainText("Enter a valid object index."); return; }
+        {
+            sdoSchemaView_->setPlainText("Enter a valid object index.");
+            return;
+        }
+
         for (const auto &value : schema.value("sdo").toArray())
         {
             const auto field = value.toObject();
-            if (field.value("index").toString().toUInt(nullptr, 0) != index
-                || field.value("subindex").toInt() != sdoSub_->value()) continue;
-            QString text = QString("%1 — %2:%3\nType: %4 (%5 bits)    Access: %6\n%7")
-                .arg(field.value("field").toString(), field.value("index").toString())
-                .arg(sdoSub_->value()).arg(field.value("type").toString())
-                .arg(field.value("bit_length").toInt()).arg(field.value("access").toString(),
-                    field.value("meaning").toString());
-            if (field.contains("unit")) text += "\nUnit: " + field.value("unit").toString();
-            if (field.contains("scale")) text += QString("\nScale: %1").arg(field.value("scale").toDouble());
+            if (field.value("index").toString().toUInt(nullptr, 0) != index ||
+                field.value("subindex").toInt() != sdoSub_->value())
+            {
+                continue;
+            }
+
+            QString text =
+                QString("%1 — %2:%3\nType: %4 (%5 bits)    Access: %6\n%7")
+                    .arg(field.value("field").toString(), field.value("index").toString())
+                    .arg(sdoSub_->value())
+                    .arg(field.value("type").toString())
+                    .arg(field.value("bit_length").toInt())
+                    .arg(field.value("access").toString(), field.value("meaning").toString());
+            if (field.contains("unit"))
+            {
+                text += "\nUnit: " + field.value("unit").toString();
+            }
+
+            if (field.contains("scale"))
+            {
+                text += QString("\nScale: %1").arg(field.value("scale").toDouble());
+            }
+
             for (const QString key : {QString("enum"), QString("bit_fields"), QString("states")})
+            {
                 if (field.contains(key))
                 {
                     const auto metadata = field.value(key);
-                    text += "\n" + key + ": " + QString::fromUtf8(metadata.isArray()
-                        ? QJsonDocument(metadata.toArray()).toJson(QJsonDocument::Indented)
-                        : QJsonDocument(metadata.toObject()).toJson(QJsonDocument::Indented));
+                    text +=
+                        "\n" + key + ": " +
+                        QString::fromUtf8(
+                            metadata.isArray()
+                                ? QJsonDocument(metadata.toArray()).toJson(QJsonDocument::Indented)
+                                : QJsonDocument(metadata.toObject())
+                                      .toJson(QJsonDocument::Indented));
                 }
+
+            }
+
             if (sdoComplete_->isChecked())
-                text += "\nComplete access selected: this description covers one subentry, not the complete record payload.";
+            {
+                text += "\nComplete access selected: this description covers one subentry, not the "
+                        "complete record payload.";
+            }
+
             sdoSchemaView_->setPlainText(text);
             return;
         }
-        sdoSchemaView_->setPlainText("No SDO description for this index/subindex in the loaded schema.");
+
+        sdoSchemaView_->setPlainText(
+            "No SDO description for this index/subindex in the loaded schema.");
     }
 
     QJsonObject schemaField(const InputMapping &entry) const
     {
         const auto schema = slaveSchemas_.value(entry.slave);
-        const auto fields = schema.value("pdo").toObject()
-            .value(entry.output ? "output" : "input").toObject().value("fields").toArray();
+        const auto fields = schema.value("pdo")
+                                .toObject()
+                                .value(entry.output ? "output" : "input")
+                                .toObject()
+                                .value("fields")
+                                .toArray();
         for (const auto &value : fields)
         {
             const auto field = value.toObject();
-            if (field.value("index").toString().toUInt(nullptr, 0) == entry.index
-                && field.value("subindex").toInt() == entry.subindex)
+            if (field.value("index").toString().toUInt(nullptr, 0) == entry.index &&
+                field.value("subindex").toInt() == entry.subindex)
+            {
                 return field;
+            }
+
         }
+
         return {};
     }
 
@@ -1093,20 +1290,53 @@ private:
     {
         QFile file(path);
         auto reject = [this](const QString &reason)
-        { QMessageBox::warning(this, "Invalid schema", reason); };
-        if (!file.open(QIODevice::ReadOnly)) { reject(file.errorString()); return; }
-        if (file.size() > 4 * 1024 * 1024) { reject("Schema exceeds 4 MiB."); return; }
+        {
+            QMessageBox::warning(this, "Invalid schema", reason);
+        };
+
+        if (!file.open(QIODevice::ReadOnly))
+        {
+            reject(file.errorString());
+            return;
+        }
+
+        if (file.size() > 4 * 1024 * 1024)
+        {
+            reject("Schema exceeds 4 MiB.");
+            return;
+        }
+
         QJsonParseError error;
         const auto doc = QJsonDocument::fromJson(file.readAll(), &error);
         if (error.error != QJsonParseError::NoError || !doc.isObject())
-        { reject("Invalid JSON: " + error.errorString()); return; }
+        {
+            reject("Invalid JSON: " + error.errorString());
+            return;
+        }
+
         const auto root = doc.object();
-        if (root.value("schema_version").toInt() != 1 || root.value("byte_order") != "little"
-            || !root.value("pdo").isObject() || !root.value("sdo").isArray())
-        { reject("Requires schema_version 1, little byte order, pdo object and sdo array."); return; }
+        if (root.value("schema_version").toInt() != 1 || root.value("byte_order") != "little" ||
+            !root.value("pdo").isObject() || !root.value("sdo").isArray())
+        {
+            reject("Requires schema_version 1, little byte order, pdo object and sdo array.");
+            return;
+        }
+
         const SlaveInfo *slave = nullptr;
-        for (const auto &candidate : slaves_) if (candidate.slave == slaveNumber) slave = &candidate;
-        if (!slave) return;
+        for (const auto &candidate : slaves_)
+        {
+            if (candidate.slave == slaveNumber)
+            {
+                slave = &candidate;
+            }
+
+        }
+
+        if (!slave)
+        {
+            return;
+        }
+
         const auto identity = root.value("identity").toObject();
         const QStringList keys{"vendor_id", "product_id", "revision"};
         const quint32 expected[]{slave->vendor, slave->product, slave->revision};
@@ -1114,72 +1344,135 @@ private:
         {
             bool ok = false;
             const auto number = identity.value(keys[i]).toString().toUInt(&ok, 0);
-            if (!ok || number != expected[i]) { reject("Device identity mismatch: " + keys[i]); return; }
+            if (!ok || number != expected[i])
+            {
+                reject("Device identity mismatch: " + keys[i]);
+                return;
+            }
+
         }
-        QMap<QString, int> widths{{"int8",8},{"uint8",8},{"int16",16},{"uint16",16},
-            {"int32",32},{"uint32",32},{"int64",64},{"uint64",64}};
+
+        QMap<QString, int> widths{{"int8", 8},   {"uint8", 8},   {"int16", 16}, {"uint16", 16},
+                                  {"int32", 32}, {"uint32", 32}, {"int64", 64}, {"uint64", 64}};
         auto validField = [&widths](const QJsonObject &f)
         {
             bool ok = false;
             const auto index = f.value("index").toString().toUInt(&ok, 0);
             const int sub = f.value("subindex").toInt(-1);
-            return ok && index <= 65535 && sub >= 0 && sub <= 255
-                && f.value("subindex").toDouble() == sub
-                && !f.value("field").toString().isEmpty() && !f.value("meaning").toString().isEmpty()
-                && widths.contains(f.value("type").toString())
-                && widths.value(f.value("type").toString()) == f.value("bit_length").toDouble();
+            return ok && index <= 65535 && sub >= 0 && sub <= 255 &&
+                   f.value("subindex").toDouble() == sub &&
+                   !f.value("field").toString().isEmpty() &&
+                   !f.value("meaning").toString().isEmpty() &&
+                   widths.contains(f.value("type").toString()) &&
+                   widths.value(f.value("type").toString()) == f.value("bit_length").toDouble();
         };
+
         for (const QString direction : {QString("input"), QString("output")})
         {
             const bool output = direction == "output";
             const auto block = root.value("pdo").toObject().value(direction).toObject();
             const int size = output ? slave->outLength : slave->inLength;
             if (block.value("size_bytes").toDouble(-1) != size || !block.value("fields").isArray())
-            { reject(direction + " size differs from active slave mapping."); return; }
+            {
+                reject(direction + " size differs from active slave mapping.");
+                return;
+            }
+
             int offset = 0, matched = 0, active = 0;
             QMap<QString, bool> seen;
-            for (const auto &entry : inputMappings_) if (entry.slave == slaveNumber && entry.output == output) ++active;
+            for (const auto &entry : inputMappings_)
+            {
+                if (entry.slave == slaveNumber && entry.output == output)
+                {
+                    ++active;
+                }
+
+            }
+
             for (const auto &value : block.value("fields").toArray())
             {
                 const auto f = value.toObject();
-                const QString key = f.value("index").toString().toLower() + ":" + QString::number(f.value("subindex").toInt());
-                if (!validField(f) || seen.contains(key) || f.value("offset_bytes").toDouble(-1) != offset)
-                { reject(direction + " contains invalid, duplicate or non-contiguous fields."); return; }
+                const QString key = f.value("index").toString().toLower() + ":" +
+                                    QString::number(f.value("subindex").toInt());
+                if (!validField(f) || seen.contains(key) ||
+                    f.value("offset_bytes").toDouble(-1) != offset)
+                {
+                    reject(direction + " contains invalid, duplicate or non-contiguous fields.");
+                    return;
+                }
+
                 seen[key] = true;
                 bool found = false;
                 for (const auto &entry : inputMappings_)
-                    if (entry.slave == slaveNumber && entry.output == output
-                        && entry.index == f.value("index").toString().toUInt(nullptr, 0)
-                        && entry.subindex == f.value("subindex").toInt()
-                        && entry.bitLength == f.value("bit_length").toInt()
-                        && entry.bitOffset == (offset + (output ? slave->outOffset : slave->inOffset)) * 8)
+                {
+                    if (entry.slave == slaveNumber && entry.output == output &&
+                        entry.index == f.value("index").toString().toUInt(nullptr, 0) &&
+                        entry.subindex == f.value("subindex").toInt() &&
+                        entry.bitLength == f.value("bit_length").toInt() &&
+                        entry.bitOffset ==
+                            (offset + (output ? slave->outOffset : slave->inOffset)) * 8)
+                    {
                         found = true;
-                if (!found) { reject("Read CoE info first; schema must match active PDO entries exactly."); return; }
+                    }
+
+                }
+
+                if (!found)
+                {
+                    reject("Read CoE info first; schema must match active PDO entries exactly.");
+                    return;
+                }
+
                 ++matched;
                 offset += f.value("bit_length").toInt() / 8;
             }
-            if (offset != size || matched != active) { reject("Incomplete PDO schema."); return; }
+
+            if (offset != size || matched != active)
+            {
+                reject("Incomplete PDO schema.");
+                return;
+            }
+
         }
+
         QMap<QString, bool> sdoSeen;
         for (const auto &value : root.value("sdo").toArray())
         {
             const auto f = value.toObject();
             const auto access = f.value("access").toString();
-            const QString key = QString::number(f.value("index").toString().toUInt(nullptr, 0)) + ":" + QString::number(f.value("subindex").toInt());
-            if (!validField(f) || (access != "ro" && access != "rw" && access != "wo") || sdoSeen.contains(key))
-            { reject("Invalid or duplicate SDO description."); return; }
+            const QString key = QString::number(f.value("index").toString().toUInt(nullptr, 0)) +
+                                ":" + QString::number(f.value("subindex").toInt());
+            if (!validField(f) || (access != "ro" && access != "rw" && access != "wo") ||
+                sdoSeen.contains(key))
+            {
+                reject("Invalid or duplicate SDO description.");
+                return;
+            }
+
             sdoSeen[key] = true;
         }
+
         // Preserve edits while replacing only descriptions.
-        QByteArray image; QString reason;
-        if (!readOutputTable(image, reason)) image = outputImage_;
+        QByteArray image;
+        QString reason;
+        if (!readOutputTable(image, reason))
+        {
+            image = outputImage_;
+        }
+
         slaveSchemas_[slaveNumber] = root;
         updateSdoSchemaDescription();
         populateOutputTable(image);
-        if (lastFrameValid_) updateInputTable(lastFrame_.inputs, lastFrame_.input_length);
+        if (lastFrameValid_)
+        {
+            updateInputTable(lastFrame_.inputs, lastFrame_.input_length);
+        }
+
         resizePdoColumns();
         statusBar()->showMessage(QString("Loaded schema for slave %1 (%2 SDO descriptions)")
-            .arg(slaveNumber).arg(root.value("sdo").toArray().size()), 5000);
+                                     .arg(slaveNumber)
+                                     .arg(root.value("sdo").toArray().size()),
+                                 5000);
     }
 
     bool pdoSlaveSelected(int slave) const
@@ -1188,8 +1481,12 @@ private:
         {
             const auto *item = pdoNodes_->item(row);
             if (item->data(Qt::UserRole).toInt() == slave)
+            {
                 return item->isSelected() && !item->isHidden();
+            }
+
         }
+
         return false;
     }
 
@@ -1197,8 +1494,14 @@ private:
     {
         quint64 mask = 0;
         for (const auto &slave : slaves_)
+        {
             if (slave.slave >= 1 && slave.slave <= 64 && pdoSlaveSelected(slave.slave))
+            {
                 mask |= quint64{1} << (slave.slave - 1);
+            }
+
+        }
+
         return mask;
     }
 
@@ -1210,44 +1513,82 @@ private:
 
     void refreshDriveReadback()
     {
-        if (!driveReadback_) return;
+        if (!driveReadback_)
+        {
+            return;
+        }
+
         QStringList reports;
         for (const auto &slave : slaves_)
+        {
             if (pdoSlaveSelected(slave.slave))
-                reports << driveReadbacks_.value(slave.slave,
-                    QString("Slave %1: no SDO readback yet. Select this slave in CoE / IO Map and click Read CoE info.")
-                        .arg(slave.slave));
-        if (reports.isEmpty()) reports << "No visible slave selected.";
+            {
+                reports << driveReadbacks_.value(
+                    slave.slave, QString("Slave %1: no SDO readback yet. Select this slave in CoE "
+                                         "/ IO Map and click Read CoE info.")
+                                     .arg(slave.slave));
+            }
+
+        }
+
+        if (reports.isEmpty())
+        {
+            reports << "No visible slave selected.";
+        }
+
         const QString text = reports.join("\n\n");
-        if (driveReadback_->toPlainText() != text) driveReadback_->setPlainText(text);
+        if (driveReadback_->toPlainText() != text)
+        {
+            driveReadback_->setPlainText(text);
+        }
+
     }
 
     void applyPdoSelection()
     {
-        if (!pdoInputTable_ || !pdoOutputTable_) return;
+        if (!pdoInputTable_ || !pdoOutputTable_)
+        {
+            return;
+        }
+
         refreshDriveReadback();
         int row = 0;
         for (const auto &entry : inputMappings_)
+        {
             if (!entry.output)
             {
                 if (row < pdoInputTable_->rowCount())
+                {
                     pdoInputTable_->setRowHidden(row, !pdoSlaveSelected(entry.slave));
+                }
+
                 ++row;
             }
+
+        }
+
         for (int i = 0; i < static_cast<int>(outputRows_.size()); ++i)
+        {
             pdoOutputTable_->setRowHidden(i, !pdoSlaveSelected(outputRows_[i].slave));
+        }
+
         if (lastFrameValid_)
-            pdoInputMapping_->setPlainText(mappedFields(lastFrame_.inputs, lastFrame_.input_length, false));
+        {
+            pdoInputMapping_->setPlainText(
+                mappedFields(lastFrame_.inputs, lastFrame_.input_length, false));
+        }
+
     }
 
     int selectedSlaveIndex() const
     {
         if (pdoSlaveCombo_ == nullptr)
+        {
             return -1;
+        }
+
         const int index = pdoSlaveCombo_->currentData().toInt();
-        return index >= 0 && index < static_cast<int>(slaves_.size())
-                   ? index
-                   : -1;
+        return index >= 0 && index < static_cast<int>(slaves_.size()) ? index : -1;
     }
 
     void updateSelectedInput()
@@ -1260,8 +1601,7 @@ private:
         }
 
         const SlaveInfo &slave = slaves_[index];
-        if (lastFrameValid_
-            && slave.inOffset + slave.inLength <= lastFrame_.input_length)
+        if (lastFrameValid_ && slave.inOffset + slave.inLength <= lastFrame_.input_length)
         {
             slaveInputView_->setPlainText(
                 toHex(lastFrame_.inputs + slave.inOffset, slave.inLength));
@@ -1270,6 +1610,7 @@ private:
         {
             slaveInputView_->clear();
         }
+
     }
 
     void updateSelectedOutput()
@@ -1291,6 +1632,7 @@ private:
         {
             slaveOutputEdit_->clear();
         }
+
     }
 
     void updateSelectedSlaveView()
@@ -1311,16 +1653,17 @@ private:
 
         if (out.size() > outputLength_)
         {
-            QMessageBox::warning(
-                this, "Invalid output",
-                QString("Output image is %1 bytes; the group output is %2 bytes.")
-                    .arg(out.size())
-                    .arg(outputLength_));
+            QMessageBox::warning(this, "Invalid output",
+                                 QString("Output image is %1 bytes; the group output is %2 bytes.")
+                                     .arg(out.size())
+                                     .arg(outputLength_));
             return false;
         }
 
         if (out.size() < outputLength_)
+        {
             out.append(QByteArray(outputLength_ - out.size(), '\0'));
+        }
 
         outputImage_ = out;
         return true;
@@ -1329,21 +1672,27 @@ private:
     void sendFullOutput()
     {
         if (client_ == nullptr)
+        {
             return;
+        }
 
         QByteArray output;
         if (!parseFullOutput(output))
+        {
             return;
+        }
 
         bool maskOk = true;
         quint64 mask = 0;
         const QString maskText = pdoMask_->text().trimmed();
         if (!maskText.isEmpty())
+        {
             mask = maskText.toULongLong(&maskOk, 0);
+        }
+
         if (!maskOk)
         {
-            QMessageBox::warning(this, "Invalid mask",
-                                 "Slave mask must be a hex/dec integer.");
+            QMessageBox::warning(this, "Invalid mask", "Slave mask must be a hex/dec integer.");
             return;
         }
 
@@ -1354,6 +1703,7 @@ private:
             statusBar()->showMessage("Select at least one visible slave to send outputs.", 4000);
             return;
         }
+
         grcm_pdo_output command{};
         command.slave_mask = mask;
         command.output_length = static_cast<uint16_t>(output.size());
@@ -1362,27 +1712,30 @@ private:
         const grcm_result rc = grcm_client_pdo_write(client_, &command);
         if (rc != GRCM_OK)
         {
-            statusBar()->showMessage(
-                QString("PDO write failed: %1").arg(resultName(rc)), 5000);
+            statusBar()->showMessage(QString("PDO write failed: %1").arg(resultName(rc)), 5000);
             return;
         }
 
         populateOutputTable(output);
-        statusBar()->showMessage(
-            QString("Sent %1 PDO output bytes (mask %2).")
-                .arg(output.size())
-                .arg(hex32(static_cast<quint32>(mask))), 3000);
+        statusBar()->showMessage(QString("Sent %1 PDO output bytes (mask %2).")
+                                     .arg(output.size())
+                                     .arg(hex32(static_cast<quint32>(mask))),
+                                 3000);
     }
 
     void loadSelectedSlice()
     {
         const int index = selectedSlaveIndex();
         if (index < 0)
+        {
             return;
+        }
 
         QByteArray full;
         if (!parseFullOutput(full))
+        {
             return;
+        }
 
         const SlaveInfo &slave = slaves_[index];
         if (slave.outOffset + slave.outLength > full.size())
@@ -1391,18 +1744,21 @@ private:
             return;
         }
 
-        slaveOutputEdit_->setPlainText(
-            toHex(full.mid(slave.outOffset, slave.outLength)));
+        slaveOutputEdit_->setPlainText(toHex(full.mid(slave.outOffset, slave.outLength)));
     }
 
     void sendSelectedSlave()
     {
         if (client_ == nullptr)
+        {
             return;
+        }
 
         const int index = selectedSlaveIndex();
         if (index < 0)
+        {
             return;
+        }
 
         const SlaveInfo &slave = slaves_[index];
         if (slave.slave == 0)
@@ -1410,6 +1766,7 @@ private:
             statusBar()->showMessage("Selected slave has an invalid index.", 4000);
             return;
         }
+
         if (slave.outLength == 0)
         {
             statusBar()->showMessage("Selected slave has no output slice.", 4000);
@@ -1428,17 +1785,20 @@ private:
         {
             QMessageBox::warning(
                 this, "Invalid output",
-                QString("Selected slave expects at most %1 bytes.")
-                    .arg(slave.outLength));
+                QString("Selected slave expects at most %1 bytes.").arg(slave.outLength));
             return;
         }
 
         if (slice.size() < slave.outLength)
+        {
             slice.append(QByteArray(slave.outLength - slice.size(), '\0'));
+        }
 
         QByteArray full;
         if (!parseFullOutput(full))
+        {
             return;
+        }
 
         if (slave.outOffset + slave.outLength > full.size())
         {
@@ -1446,8 +1806,7 @@ private:
             return;
         }
 
-        std::memcpy(full.data() + slave.outOffset, slice.constData(),
-                    slave.outLength);
+        std::memcpy(full.data() + slave.outOffset, slice.constData(), slave.outLength);
         outputImage_ = full;
         populateOutputTable(full);
 
@@ -1459,22 +1818,22 @@ private:
         const grcm_result rc = grcm_client_pdo_write(client_, &command);
         if (rc != GRCM_OK)
         {
-            statusBar()->showMessage(
-                QString("PDO write failed: %1").arg(resultName(rc)), 5000);
+            statusBar()->showMessage(QString("PDO write failed: %1").arg(resultName(rc)), 5000);
             return;
         }
 
         statusBar()->showMessage(
-            QString("Sent slave %1 output slice (%2 bytes).")
-                .arg(slave.slave)
-                .arg(slave.outLength), 3000);
+            QString("Sent slave %1 output slice (%2 bytes).").arg(slave.slave).arg(slave.outLength),
+            3000);
     }
 
     // ---- SDO -------------------------------------------------------------
     void startSdo()
     {
         if (client_ == nullptr || sdoRunning_)
+        {
             return;
+        }
 
         if (sdoThread_ != nullptr)
         {
@@ -1485,14 +1844,15 @@ private:
 
         const int slaveIndex = sdoSlaveCombo_->currentData().toInt();
         if (slaveIndex < 0 || slaveIndex >= static_cast<int>(slaves_.size()))
+        {
             return;
+        }
 
         bool indexOk = false;
         const uint index = sdoIndex_->text().trimmed().toUInt(&indexOk, 0);
         if (!indexOk || index > 0xFFFF)
         {
-            QMessageBox::warning(this, "Invalid index",
-                                 "SDO index must be 0..0xFFFF.");
+            QMessageBox::warning(this, "Invalid index", "SDO index must be 0..0xFFFF.");
             return;
         }
 
@@ -1512,37 +1872,41 @@ private:
                 QMessageBox::warning(this, "Invalid hex", error);
                 return;
             }
+
             if (data.size() > static_cast<int>(GRCM_MAX_SDO_DATA_BYTES))
             {
                 QMessageBox::warning(
                     this, "Invalid data",
-                    QString("SDO data is limited to %1 bytes.")
-                        .arg(GRCM_MAX_SDO_DATA_BYTES));
+                    QString("SDO data is limited to %1 bytes.").arg(GRCM_MAX_SDO_DATA_BYTES));
                 return;
             }
+
             request.data_length = static_cast<uint16_t>(data.size());
             std::memcpy(request.data, data.constData(), data.size());
         }
 
-        const uint32_t timeout =
-            static_cast<uint32_t>(sdoTimeout_->value());
+        const uint32_t timeout = static_cast<uint32_t>(sdoTimeout_->value());
 
         sdoRunning_ = true;
         sdoGo_->setEnabled(false);
         coeReadButton_->setEnabled(false);
         sdoStatusLabel_->setText("Transfer in progress...");
 
-        sdoThread_ = new TaskThread([this, request, timeout]
-        {
-            grcm_sdo_response response{};
-            const grcm_result rc = grcm_client_sdo_transfer(
-                client_, &request, &response, timeout);
-
-            QTimer::singleShot(0, this, [this, rc, request, response]
+        sdoThread_ = new TaskThread(
+            [this, request, timeout]
             {
-                onSdoDone(rc, request, response);
+                grcm_sdo_response response{};
+                const grcm_result rc =
+                    grcm_client_sdo_transfer(client_, &request, &response, timeout);
+
+                QTimer::singleShot(0, this,
+                                   [this, rc, request, response]
+                                   {
+                                       onSdoDone(rc, request, response);
+                                   });
+
             });
-        });
+
         sdoThread_->start();
     }
 
@@ -1553,63 +1917,60 @@ private:
         sdoGo_->setEnabled(true);
         coeReadButton_->setEnabled(true);
 
-        const QString object =
-            QString("0x%1:%2")
-                .arg(static_cast<uint>(request.index), 4, 16, QChar('0'))
-                .arg(request.subindex);
+        const QString object = QString("0x%1:%2")
+                                   .arg(static_cast<uint>(request.index), 4, 16, QChar('0'))
+                                   .arg(request.subindex);
 
         if (rc != GRCM_OK)
         {
-            sdoStatusLabel_->setText(
-                QString("Transfer failed: %1").arg(resultName(rc)));
+            sdoStatusLabel_->setText(QString("Transfer failed: %1").arg(resultName(rc)));
             sdoResultView_->clear();
             appendCoeLog(request.slave, object, resultName(rc));
             return;
         }
 
-        sdoStatusLabel_->setText(
-            QString("status=%1  native=%2  slave=%3  index=0x%4:%5  "
-                    "length=%6")
-                .arg(response.status)
-                .arg(response.native_code)
-                .arg(response.slave)
-                .arg(static_cast<uint>(response.index), 4, 16, QChar('0'))
-                .arg(response.subindex)
-                .arg(response.data_length));
+        sdoStatusLabel_->setText(QString("status=%1  native=%2  slave=%3  index=0x%4:%5  "
+                                         "length=%6")
+                                     .arg(response.status)
+                                     .arg(response.native_code)
+                                     .arg(response.slave)
+                                     .arg(static_cast<uint>(response.index), 4, 16, QChar('0'))
+                                     .arg(response.subindex)
+                                     .arg(response.data_length));
 
-        sdoResultView_->setPlainText(
-            toHex(response.data, response.data_length));
+        sdoResultView_->setPlainText(toHex(response.data, response.data_length));
 
         if (response.status == 1)
         {
-            appendCoeLog(request.slave, object,
-                         toHex(response.data, response.data_length));
+            appendCoeLog(request.slave, object, toHex(response.data, response.data_length));
         }
         else
         {
             appendCoeLog(request.slave, object,
                          QString("abort native=%1").arg(response.native_code));
         }
+
     }
 
-    void appendCoeLog(const quint16 slave, const QString &object,
-                      const QString &result)
+    void appendCoeLog(const quint16 slave, const QString &object, const QString &result)
     {
         if (coeLog_ == nullptr)
+        {
             return;
+        }
 
         const int row = coeLog_->rowCount();
         coeLog_->insertRow(row);
         coeLog_->setItem(row, 0,
-                         new QTableWidgetItem(
-                             QTime::currentTime().toString("HH:mm:ss.zzz")));
-        coeLog_->setItem(row, 1,
-                         new QTableWidgetItem(QString::number(slave)));
+                         new QTableWidgetItem(QTime::currentTime().toString("HH:mm:ss.zzz")));
+        coeLog_->setItem(row, 1, new QTableWidgetItem(QString::number(slave)));
         coeLog_->setItem(row, 2, new QTableWidgetItem(object));
         coeLog_->setItem(row, 3, new QTableWidgetItem(result));
 
         while (coeLog_->rowCount() > 1000)
+        {
             coeLog_->removeRow(0);
+        }
 
         coeLog_->scrollToBottom();
     }
@@ -1617,11 +1978,15 @@ private:
     void readCoeInfo()
     {
         if (client_ == nullptr || sdoRunning_)
+        {
             return;
+        }
 
         const int slaveIndex = coeSlaveCombo_->currentData().toInt();
         if (slaveIndex < 0 || slaveIndex >= static_cast<int>(slaves_.size()))
+        {
             return;
+        }
 
         if (sdoThread_ != nullptr)
         {
@@ -1640,11 +2005,17 @@ private:
             grcm_sdo_request request{};
             request.slave = slave;
             const auto field = value.toObject();
-            if (field.value("access").toString() == "wo" || field.value("deprecated").toBool()) continue;
+            if (field.value("access").toString() == "wo" || field.value("deprecated").toBool())
+            {
+                continue;
+            }
+
             request.index = field.value("index").toString().toUInt(nullptr, 0);
             request.subindex = field.value("subindex").toInt();
-            labels << QString("%1:%2 %3").arg(field.value("index").toString())
-                .arg(request.subindex).arg(field.value("field").toString());
+            labels << QString("%1:%2 %3")
+                          .arg(field.value("index").toString())
+                          .arg(request.subindex)
+                          .arg(field.value("field").toString());
             request.read = 1;
             requests.push_back(request);
         }
@@ -1656,82 +2027,111 @@ private:
         coeSlaveCombo_->setEnabled(false);
 
         const auto mappingSlaves = slaves_;
-        sdoThread_ = new TaskThread([this, requests, labels, slave, timeout, mappingSlaves]
-        {
-            std::vector<CoeResult> results;
-            results.reserve(requests.size());
-            for (const grcm_sdo_request &request : requests)
+        sdoThread_ = new TaskThread(
+            [this, requests, labels, slave, timeout, mappingSlaves]
             {
-                CoeResult result;
-                result.rc = grcm_client_sdo_transfer(
-                    client_, &request, &result.response, timeout);
-                results.push_back(result);
-            }
+                std::vector<CoeResult> results;
+                results.reserve(requests.size());
+                for (const grcm_sdo_request &request : requests)
+                {
+                    CoeResult result;
+                    result.rc =
+                        grcm_client_sdo_transfer(client_, &request, &result.response, timeout);
+                    results.push_back(result);
+                }
 
-            std::vector<InputMapping> mappings;
-            for (const auto &device : mappingSlaves)
-            {
-                auto read = [this, timeout, &device](uint16_t index, uint8_t sub,
-                                                     int bytes, uint32_t &value)
+                std::vector<InputMapping> mappings;
+                for (const auto &device : mappingSlaves)
                 {
-                    grcm_sdo_request request{};
-                    request.slave = device.slave;
-                    request.index = index;
-                    request.subindex = sub;
-                    request.read = 1;
-                    grcm_sdo_response response{};
-                    if (grcm_client_sdo_transfer(client_, &request, &response, timeout)
-                            != GRCM_OK || response.status != 1
-                        || response.data_length < bytes)
-                        return false;
-                    value = 0;
-                    for (int i = 0; i < bytes; ++i)
-                        value |= uint32_t(response.data[i]) << (8 * i);
-                    return true;
-                };
-                for (bool output : {false, true})
-                {
-                const uint16_t assignmentIndex = output ? 0x1C12 : 0x1C13;
-                uint32_t assignments = 0;
-                bool valid = read(assignmentIndex, 0, 1, assignments);
-                int bit = (output ? device.outOffset : device.inOffset) * 8;
-                std::vector<InputMapping> deviceMap;
-                for (uint32_t a = 1; valid && a <= assignments; ++a)
-                {
-                    uint32_t object = 0, entries = 0;
-                    valid = read(assignmentIndex, a, 2, object)
-                         && read(object, 0, 1, entries);
-                    for (uint32_t e = 1; valid && e <= entries; ++e)
+                    auto read = [this, timeout, &device](uint16_t index, uint8_t sub, int bytes,
+                                                         uint32_t &value)
                     {
-                        uint32_t entry = 0;
-                        valid = read(object, e, 4, entry);
-                        if (!valid) break;
-                        const int bits = entry & 0xff;
-                        deviceMap.push_back({device.slave, output, bit, bits,
-                            uint16_t(entry >> 16), uint8_t(entry >> 8)});
-                        bit += bits;
+                        grcm_sdo_request request{};
+                        request.slave = device.slave;
+                        request.index = index;
+                        request.subindex = sub;
+                        request.read = 1;
+                        grcm_sdo_response response{};
+                        if (grcm_client_sdo_transfer(client_, &request, &response, timeout) !=
+                                GRCM_OK ||
+                            response.status != 1 || response.data_length < bytes)
+                        {
+                            return false;
+                        }
+
+                        value = 0;
+                        for (int i = 0; i < bytes; ++i)
+                        {
+                            value |= uint32_t(response.data[i]) << (8 * i);
+                        }
+
+                        return true;
+                    };
+
+                    for (bool output : {false, true})
+                    {
+                        const uint16_t assignmentIndex = output ? 0x1C12 : 0x1C13;
+                        uint32_t assignments = 0;
+                        bool valid = read(assignmentIndex, 0, 1, assignments);
+                        int bit = (output ? device.outOffset : device.inOffset) * 8;
+                        std::vector<InputMapping> deviceMap;
+                        for (uint32_t a = 1; valid && a <= assignments; ++a)
+                        {
+                            uint32_t object = 0, entries = 0;
+                            valid =
+                                read(assignmentIndex, a, 2, object) && read(object, 0, 1, entries);
+                            for (uint32_t e = 1; valid && e <= entries; ++e)
+                            {
+                                uint32_t entry = 0;
+                                valid = read(object, e, 4, entry);
+                                if (!valid)
+                                {
+                                    break;
+                                }
+
+                                const int bits = entry & 0xff;
+                                deviceMap.push_back({device.slave, output, bit, bits,
+                                                     uint16_t(entry >> 16), uint8_t(entry >> 8)});
+                                bit += bits;
+                            }
+
+                        }
+
+                        if (valid && bit == (output ? device.outOffset + device.outLength
+                                                    : device.inOffset + device.inLength) *
+                                                8)
+                        {
+                            mappings.insert(mappings.end(), deviceMap.begin(), deviceMap.end());
+                        }
+
                     }
+
                 }
-                if (valid && bit == (output ? device.outOffset + device.outLength
-                                            : device.inOffset + device.inLength) * 8)
-                    mappings.insert(mappings.end(), deviceMap.begin(), deviceMap.end());
-                }
-            }
-            QTimer::singleShot(0, this, [this, slave, labels, results, mappings]
-            {
-                inputMappings_ = mappings;
-                updateOutputMapping();
-                QString report = "Active PDO mapping read from device (SDO)\n";
-                for (const auto &entry : mappings)
-                    report += QString("Slave %1 %2 0x%3:%4 [%5 bits] group bit offset %6\n")
-                        .arg(entry.slave).arg(entry.output ? "RxPDO" : "TxPDO")
-                        .arg(entry.index, 4, 16, QChar('0'))
-                        .arg(entry.subindex, 2, 16, QChar('0'))
-                        .arg(entry.bitLength).arg(entry.bitOffset);
-                mappingReport_->setPlainText(report);
-                onCoeDone(slave, labels, results);
+
+                QTimer::singleShot(
+                    0, this,
+                    [this, slave, labels, results, mappings]
+                    {
+                        inputMappings_ = mappings;
+                        updateOutputMapping();
+                        QString report = "Active PDO mapping read from device (SDO)\n";
+                        for (const auto &entry : mappings)
+                        {
+                            report += QString("Slave %1 %2 0x%3:%4 [%5 bits] group bit offset %6\n")
+                                          .arg(entry.slave)
+                                          .arg(entry.output ? "RxPDO" : "TxPDO")
+                                          .arg(entry.index, 4, 16, QChar('0'))
+                                          .arg(entry.subindex, 2, 16, QChar('0'))
+                                          .arg(entry.bitLength)
+                                          .arg(entry.bitOffset);
+                        }
+
+                        mappingReport_->setPlainText(report);
+                        onCoeDone(slave, labels, results);
+                    });
+
             });
-        });
+
         sdoThread_->start();
     }
 
@@ -1744,13 +2144,18 @@ private:
         sdoGo_->setEnabled(true);
 
         QString diagnostics = QString("Device SDO readback — slave %1 — %2\n")
-            .arg(slave).arg(QTime::currentTime().toString("HH:mm:ss"));
-        const int count = std::min<int>(
-            static_cast<int>(results.size()),
-            static_cast<int>(labels.size()));
+                                  .arg(slave)
+                                  .arg(QTime::currentTime().toString("HH:mm:ss"));
+        const int count =
+            std::min<int>(static_cast<int>(results.size()), static_cast<int>(labels.size()));
 
         coeTable_->setRowCount(count);
-        if (count == 0) diagnostics += "No readable SDO entries in loaded schema. PDO mapping discovery completed independently.\n";
+        if (count == 0)
+        {
+            diagnostics += "No readable SDO entries in loaded schema. PDO mapping discovery "
+                           "completed independently.\n";
+        }
+
         for (int row = 0; row < count; ++row)
         {
             const CoeResult &result = results[row];
@@ -1762,15 +2167,16 @@ private:
             }
             else if (result.response.status != 1)
             {
-                value = QString("SDO abort native=%1")
-                            .arg(result.response.native_code);
+                value = QString("SDO abort native=%1").arg(result.response.native_code);
             }
             else
             {
-                value = toHex(result.response.data,
-                              result.response.data_length);
+                value = toHex(result.response.data, result.response.data_length);
                 if (value.isEmpty())
+                {
                     value = "(empty)";
+                }
+
             }
 
             coeTable_->setItem(row, 0, new QTableWidgetItem(labels[row]));
@@ -1782,68 +2188,69 @@ private:
         driveReadbacks_[slave] = diagnostics;
         refreshDriveReadback();
         sdoStatusLabel_->setText(
-            QString("Read %1 CoE object(s) from slave %2.")
-                .arg(count)
-                .arg(slave));
+            QString("Read %1 CoE object(s) from slave %2.").arg(count).arg(slave));
     }
 
     void exportEsi()
     {
         if (client_ == nullptr)
+        {
             return;
+        }
 
-        const QString directory = QFileDialog::getExistingDirectory(
-            this, "Export ESI XML from IO map", QDir::homePath());
+        const QString directory =
+            QFileDialog::getExistingDirectory(this, "Export ESI XML from IO map", QDir::homePath());
         if (directory.isEmpty())
+        {
             return;
+        }
 
         size_t fileCount = 0;
-        const grcm_result rc = grcm_client_export_esi_xml(
-            client_, directory.toUtf8().constData(), &fileCount);
+        const grcm_result rc =
+            grcm_client_export_esi_xml(client_, directory.toUtf8().constData(), &fileCount);
 
         if (rc != GRCM_OK)
         {
             QMessageBox::warning(
                 this, "ESI export failed",
-                QString("grcm_client_export_esi_xml failed: %1")
-                    .arg(resultName(rc)));
+                QString("grcm_client_export_esi_xml failed: %1").arg(resultName(rc)));
             return;
         }
 
         statusBar()->showMessage(
-            QString("Wrote %1 ESI XML file(s) to %2")
-                .arg(fileCount)
-                .arg(directory), 8000);
+            QString("Wrote %1 ESI XML file(s) to %2").arg(fileCount).arg(directory), 8000);
     }
 
     void previewEsi()
     {
         if (client_ == nullptr)
+        {
             return;
+        }
 
         const int slaveIndex = coeSlaveCombo_->currentData().toInt();
         if (slaveIndex < 0 || slaveIndex >= static_cast<int>(slaves_.size()))
+        {
             return;
+        }
 
         char *xml = nullptr;
         size_t size = 0;
-        const grcm_result rc = grcm_client_export_slave_esi_xml(
-            client_, slaves_[slaveIndex].slave, &xml, &size);
+        const grcm_result rc =
+            grcm_client_export_slave_esi_xml(client_, slaves_[slaveIndex].slave, &xml, &size);
 
         if (rc != GRCM_OK || xml == nullptr)
         {
             QMessageBox::warning(
                 this, "ESI preview failed",
-                QString("grcm_client_export_slave_esi_xml failed: %1")
-                    .arg(resultName(rc)));
+                QString("grcm_client_export_slave_esi_xml failed: %1").arg(resultName(rc)));
             grcm_client_free(xml);
             return;
         }
 
         esiDock_->show();
         esiDock_->raise();
-        esiPreview_->setPlainText(
-            QString::fromUtf8(xml, static_cast<int>(size)));
+        esiPreview_->setPlainText(QString::fromUtf8(xml, static_cast<int>(size)));
         grcm_client_free(xml);
     }
 
@@ -1852,43 +2259,81 @@ private:
         int row = 0;
         for (const auto &entry : inputMappings_)
         {
-            if (entry.output) continue;
-            if (row >= pdoInputTable_->rowCount()) pdoInputTable_->insertRow(row);
+            if (entry.output)
+            {
+                continue;
+            }
+
+            if (row >= pdoInputTable_->rowCount())
+            {
+                pdoInputTable_->insertRow(row);
+            }
+
             const auto definition = schemaField(entry);
             const QString name = definition.value("field").toString("Unspecified");
-            const QString meaning = definition.value("meaning").toString("Load a schema for descriptions");
+            const QString meaning =
+                definition.value("meaning").toString("Load a schema for descriptions");
             QString bytes = "Unavailable";
             if (entry.bitOffset + entry.bitLength <= length * 8)
             {
                 QByteArray field((entry.bitLength + 7) / 8, '\0');
                 for (int bit = 0; bit < entry.bitLength; ++bit)
+                {
                     if (data[(entry.bitOffset + bit) / 8] & (1u << ((entry.bitOffset + bit) % 8)))
+                    {
                         field[bit / 8] = char(uint8_t(field[bit / 8]) | (1u << (bit % 8)));
+                    }
+
+                }
+
                 bytes = toHex(field);
             }
+
             const QStringList cells{name,
-                QString("0x%1:%2").arg(entry.index, 4, 16, QChar('0')).arg(entry.subindex, 2, 16, QChar('0')),
-                bytes, meaning};
+                                    QString("0x%1:%2")
+                                        .arg(entry.index, 4, 16, QChar('0'))
+                                        .arg(entry.subindex, 2, 16, QChar('0')),
+                                    bytes, meaning};
             for (int column = 0; column < 4; ++column)
             {
                 auto *item = pdoInputTable_->item(row, column);
-                if (!item) { item = new QTableWidgetItem; pdoInputTable_->setItem(row, column, item); }
-                if (item->text() != cells[column]) item->setText(cells[column]);
-                item->setToolTip(QString("Slave %1; %2 bits").arg(entry.slave).arg(entry.bitLength));
-                if (column < 2) { QFont font = item->font(); font.setBold(true); item->setFont(font); }
+                if (!item)
+                {
+                    item = new QTableWidgetItem;
+                    pdoInputTable_->setItem(row, column, item);
+                }
+
+                if (item->text() != cells[column])
+                {
+                    item->setText(cells[column]);
+                }
+
+                item->setToolTip(
+                    QString("Slave %1; %2 bits").arg(entry.slave).arg(entry.bitLength));
+                if (column < 2)
+                {
+                    QFont font = item->font();
+                    font.setBold(true);
+                    item->setFont(font);
+                }
+
             }
+
             ++row;
         }
 
         pdoInputTable_->setRowCount(row);
         applyPdoSelection();
-
     }
 
     void updateOutputMapping()
     {
         populateOutputTable(outputImage_);
-        if (lastFrameValid_) updateInputTable(lastFrame_.inputs, lastFrame_.input_length);
+        if (lastFrameValid_)
+        {
+            updateInputTable(lastFrame_.inputs, lastFrame_.input_length);
+        }
+
         resizePdoColumns();
     }
 
@@ -1899,13 +2344,18 @@ private:
         outputRows_.clear();
         for (const auto &entry : inputMappings_)
         {
-            if (!entry.output) continue;
+            if (!entry.output)
+            {
+                continue;
+            }
+
             const int row = pdoOutputTable_->rowCount();
             pdoOutputTable_->insertRow(row);
             outputRows_.push_back(entry);
             auto *header = new QTableWidgetItem(QString("Slave %1 0x%2:%3")
-                .arg(entry.slave).arg(entry.index, 4, 16, QChar('0'))
-                .arg(entry.subindex, 2, 16, QChar('0')));
+                                                    .arg(entry.slave)
+                                                    .arg(entry.index, 4, 16, QChar('0'))
+                                                    .arg(entry.subindex, 2, 16, QChar('0')));
             QFont rowFont = pdoOutputTable_->font();
             rowFont.setBold(true);
             header->setFont(rowFont);
@@ -1917,8 +2367,12 @@ private:
                 const int source = entry.bitOffset + bit;
                 if (source / 8 < bytes.size() &&
                     (uint8_t(bytes[source / 8]) & (1u << (source % 8))))
+                {
                     field[bit / 8] = char(uint8_t(field[bit / 8]) | (1u << (bit % 8)));
+                }
+
             }
+
             pdoOutputTable_->setItem(row, 2, new QTableWidgetItem(toHex(field)));
             const auto definition = schemaField(entry);
             const QString name = definition.value("field").toString("Unspecified");
@@ -1927,8 +2381,8 @@ private:
             pdoOutputTable_->setItem(row, 3, comment);
             auto *object = new QTableWidgetItem(name);
             auto *index = new QTableWidgetItem(QString("0x%1:%2")
-                .arg(entry.index, 4, 16, QChar('0'))
-                .arg(entry.subindex, 2, 16, QChar('0')));
+                                                   .arg(entry.index, 4, 16, QChar('0'))
+                                                   .arg(entry.subindex, 2, 16, QChar('0')));
             index->setFont(rowFont);
             index->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
             index->setToolTip(QString("Slave %1").arg(entry.slave));
@@ -1940,6 +2394,7 @@ private:
             pdoOutputTable_->item(row, 2)->setToolTip(
                 QString("%1 bits; little-endian hexadecimal bytes").arg(entry.bitLength));
         }
+
         resizePdoColumns();
         applyPdoSelection();
         refreshOutputMappingValues();
@@ -1950,14 +2405,16 @@ private:
         QByteArray bytes;
         QString error;
         QString text = readOutputTable(bytes, error)
-            ? mappedFields(reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size(), true)
-            : error;
+                           ? mappedFields(reinterpret_cast<const uint8_t *>(bytes.constData()),
+                                          bytes.size(), true)
+                           : error;
         if (lastFrameValid_)
         {
             QString latest = mappedFields(lastFrame_.outputs, lastFrame_.output_length, true);
             latest.replace("editor values", "master applied image; not device SDO readback");
             text += "\n" + latest;
         }
+
         pdoOutputMapping_->setPlainText(text);
     }
 
@@ -1968,6 +2425,7 @@ private:
             error = "Active RxPDO mapping unavailable. Read CoE info first.";
             return false;
         }
+
         bytes = outputImage_;
         bytes.resize(outputLength_);
         for (int row = 0; row < static_cast<int>(outputRows_.size()); ++row)
@@ -1975,62 +2433,88 @@ private:
             const auto &entry = outputRows_[row];
             QByteArray field;
             if (!parseHex(pdoOutputTable_->item(row, 2)->text(), field, error))
-                return false;
-            if (field.size() != (entry.bitLength + 7) / 8
-                || entry.bitOffset + entry.bitLength > bytes.size() * 8
-                || (entry.bitLength % 8 &&
-                    (uint8_t(field.back()) >> (entry.bitLength % 8))))
             {
-                error = QString("Row %1 requires exactly %2 bits of hex bytes.")
-                    .arg(row + 1).arg(entry.bitLength);
                 return false;
             }
+
+            if (field.size() != (entry.bitLength + 7) / 8 ||
+                entry.bitOffset + entry.bitLength > bytes.size() * 8 ||
+                (entry.bitLength % 8 && (uint8_t(field.back()) >> (entry.bitLength % 8))))
+            {
+                error = QString("Row %1 requires exactly %2 bits of hex bytes.")
+                            .arg(row + 1)
+                            .arg(entry.bitLength);
+                return false;
+            }
+
             for (int bit = 0; bit < entry.bitLength; ++bit)
             {
                 const int target = entry.bitOffset + bit;
                 unsigned value = uint8_t(bytes[target / 8]);
                 value &= ~(1u << (target % 8));
                 if (uint8_t(field[bit / 8]) & (1u << (bit % 8)))
+                {
                     value |= 1u << (target % 8);
+                }
+
                 bytes[target / 8] = char(value);
             }
+
         }
+
         return true;
     }
 
     QString mappedFields(const uint8_t *data, int length, bool output) const
     {
-        QString text = output
-            ? "Active RxPDO mapping (editor values, hexadecimal):\n"
-            : "Active TxPDO mapping (raw field values, hexadecimal):\n";
+        QString text = output ? "Active RxPDO mapping (editor values, hexadecimal):\n"
+                              : "Active TxPDO mapping (raw field values, hexadecimal):\n";
         if (inputMappings_.empty())
+        {
             return text + "Mapping unavailable; use Read CoE info to retry.";
+        }
+
         for (const auto &entry : inputMappings_)
         {
             if (!pdoSlaveSelected(entry.slave) || entry.output != output)
+            {
                 continue;
+            }
+
             if (entry.bitOffset + entry.bitLength > length * 8)
+            {
                 continue;
+            }
+
             QByteArray value((entry.bitLength + 7) / 8, '\0');
             for (int b = 0; b < entry.bitLength; ++b)
-                if (data[(entry.bitOffset + b) / 8]
-                    & (1u << ((entry.bitOffset + b) % 8)))
+            {
+                if (data[(entry.bitOffset + b) / 8] & (1u << ((entry.bitOffset + b) % 8)))
+                {
                     value[b / 8] = char(uint8_t(value[b / 8]) | (1u << (b % 8)));
+                }
+
+            }
+
             text += QString("Slave %1  0x%2:%3  [%4 bits]  %5\n")
-                .arg(entry.slave).arg(entry.index, 4, 16, QChar('0'))
-                .arg(entry.subindex, 2, 16, QChar('0')).arg(entry.bitLength)
-                .arg(entry.index == 0 ? "(padding)" : toHex(value));
+                        .arg(entry.slave)
+                        .arg(entry.index, 4, 16, QChar('0'))
+                        .arg(entry.subindex, 2, 16, QChar('0'))
+                        .arg(entry.bitLength)
+                        .arg(entry.index == 0 ? "(padding)" : toHex(value));
         }
+
         return text;
     }
 
     void updateIoMapLive()
     {
         if (ioMapTable_ == nullptr || !lastFrameValid_)
+        {
             return;
+        }
 
-        const int rows = std::min<int>(
-            static_cast<int>(slaves_.size()), ioMapTable_->rowCount());
+        const int rows = std::min<int>(static_cast<int>(slaves_.size()), ioMapTable_->rowCount());
 
         for (int row = 0; row < rows; ++row)
         {
@@ -2039,30 +2523,38 @@ private:
             QString input = slave.inLength == 0 ? "(no PDO data)" : "(unavailable)";
             if (slave.inLength > 0 && slave.inOffset + slave.inLength <= lastFrame_.input_length)
             {
-                input = compactHex(lastFrame_.inputs + slave.inOffset,
-                                   slave.inLength);
+                input = compactHex(lastFrame_.inputs + slave.inOffset, slave.inLength);
             }
 
             QString output = slave.outLength == 0 ? "(no PDO data)" : "(unavailable)";
-            if (slave.outLength > 0 && slave.outOffset + slave.outLength
-                <= lastFrame_.output_length)
+            if (slave.outLength > 0 &&
+                slave.outOffset + slave.outLength <= lastFrame_.output_length)
             {
-                output = compactHex(lastFrame_.outputs + slave.outOffset,
-                                    slave.outLength);
+                output = compactHex(lastFrame_.outputs + slave.outOffset, slave.outLength);
             }
 
             if (ioMapTable_->item(row, 7) != nullptr)
+            {
                 ioMapTable_->item(row, 7)->setText(input);
+            }
+
             if (ioMapTable_->item(row, 8) != nullptr)
+            {
                 ioMapTable_->item(row, 8)->setText(output);
+            }
+
         }
+
     }
 
     // ---- lifecycle -------------------------------------------------------
     void closeEvent(QCloseEvent *event) override
     {
         if (pollTimer_ != nullptr)
+        {
             pollTimer_->stop();
+        }
+
         disconnectGroup();
         QMainWindow::closeEvent(event);
     }
@@ -2140,6 +2632,9 @@ int main(int argc, char **argv)
     CliConsoleWindow window;
     window.show();
     if (app.arguments().contains("--smoke-test"))
+    {
         QTimer::singleShot(250, &app, &QApplication::quit);
+    }
+
     return app.exec();
 }

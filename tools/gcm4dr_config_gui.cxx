@@ -1,21 +1,21 @@
 /**
-* Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
-*
-* This software is dual-licensed under GPLv3 and a commercial
-* license. See the file LICENSE.md distributed with this software for
-* full license information.
-*
-* GCM4DR configuration editor.
-*
-* Two tabs:
-*   - gcm4dr.ini: [global], [ipc], [sdo], [esi] as form fields.
-*   - devices.ini: product-wise device groups and their EC-slave inventory.
-*
-* The gcm4dr.ini editor updates known keys in place, preserving the existing
-* comments. The devices.ini editor keeps the file preamble (comments before
-* the first [device...] section) and renders the device sections from the
-* table model.
-**/
+ * Copyright (C) 2025 - 2027 DexRobot CO., LTD. China
+ *
+ * This software is dual-licensed under GPLv3 and a commercial
+ * license. See the file LICENSE.md distributed with this software for
+ * full license information.
+ *
+ * GCM4DR configuration editor.
+ *
+ * Two tabs:
+ *   - gcm4dr.ini: [global], [ipc], [sdo], [esi] as form fields.
+ *   - devices.ini: product-wise device groups and their EC-slave inventory.
+ *
+ * The gcm4dr.ini editor updates known keys in place, preserving the existing
+ * comments. The devices.ini editor keeps the file preamble (comments before
+ * the first [device...] section) and renders the device sections from the
+ * table model.
+ **/
 
 #include <QAbstractItemView>
 #include <QAction>
@@ -75,7 +75,6 @@ constexpr const char *defaultDevicesPath = "/etc/dexrobot/devices.ini";
 constexpr const char *defaultEsiPath = "/etc/dexrobot/esi";
 #endif
 
-
 QString hex32(const quint32 value)
 {
     return QString::asprintf("0x%08X", value);
@@ -85,7 +84,9 @@ bool parseUInt(const QString &text, quint32 &value)
 {
     const QString trimmed = text.trimmed();
     if (trimmed.isEmpty())
+    {
         return false;
+    }
 
     bool ok = false;
     value = trimmed.toUInt(&ok, 0);
@@ -95,18 +96,18 @@ bool parseUInt(const QString &text, quint32 &value)
 bool parseBool(const QString &text, bool &value)
 {
     const QString trimmed = text.trimmed().toLower();
-    if (trimmed == "1" || trimmed == "true" || trimmed == "yes"
-        || trimmed == "on")
+    if (trimmed == "1" || trimmed == "true" || trimmed == "yes" || trimmed == "on")
     {
         value = true;
         return true;
     }
-    if (trimmed == "0" || trimmed == "false" || trimmed == "no"
-        || trimmed == "off")
+
+    if (trimmed == "0" || trimmed == "false" || trimmed == "no" || trimmed == "off")
     {
         value = false;
         return true;
     }
+
     return false;
 }
 
@@ -120,7 +121,7 @@ QString boolText(const bool value)
 // ---------------------------------------------------------------------------
 class IniDocument
 {
-public:
+  public:
     bool load(const QString &path, QString &error)
     {
         QFile file(path);
@@ -129,7 +130,6 @@ public:
             error = QString("cannot open %1: %2").arg(path, file.errorString());
             return false;
         }
-
 
         QString text = QString::fromUtf8(file.readAll());
         text.replace("\r\n", "\n");
@@ -149,7 +149,9 @@ public:
 
         QString text = lines_.join('\n');
         if (!text.endsWith('\n'))
+        {
             text += '\n';
+        }
 
         if (file.write(text.toUtf8()) < 0)
         {
@@ -162,50 +164,71 @@ public:
             error = QString("cannot commit %1: %2").arg(path, file.errorString());
             return false;
         }
+
         return true;
     }
 
-    QString value(const QString &section, const QString &key,
-                  const QString &fallback = {}) const
+    QString value(const QString &section, const QString &key, const QString &fallback = {}) const
     {
         int start = 0;
         int end = 0;
         if (!sectionRange(section, start, end))
+        {
             return fallback;
+        }
 
         for (int i = start + 1; i < end; ++i)
         {
             QString keyPart;
             QString valuePart;
             if (!splitKeyValue(lines_[i], keyPart, valuePart))
+            {
                 continue;
+            }
+
             if (keyPart == key)
+            {
                 return valuePart;
+            }
+
         }
+
         return fallback;
     }
 
-    void setFirstValue(const QString &section, const QString &key, const QString &value) {
+    void setFirstValue(const QString &section, const QString &key, const QString &value)
+    {
         setValue(section, key, value);
         int start = 0, end = 0;
-        if (!sectionRange(section, start, end)) return;
-        for (int i = end - 1; i > start; --i) {
+        if (!sectionRange(section, start, end))
+        {
+            return;
+        }
+
+        for (int i = end - 1; i > start; --i)
+        {
             QString existingKey, existingValue;
             if (splitKeyValue(lines_[i], existingKey, existingValue) && existingKey == key)
+            {
                 lines_.removeAt(i);
+            }
+
         }
+
         lines_.insert(start + 1, key + " = " + value);
     }
 
-    void setValue(const QString &section, const QString &key,
-                  const QString &value)
+    void setValue(const QString &section, const QString &key, const QString &value)
     {
         int start = 0;
         int end = 0;
         if (!sectionRange(section, start, end))
         {
             if (!lines_.isEmpty() && !lines_.last().trimmed().isEmpty())
+            {
                 lines_.append(QString());
+            }
+
             lines_.append(QString("[%1]").arg(section));
             lines_.append(QString("%1 = %2").arg(key, value));
             return;
@@ -216,20 +239,32 @@ public:
             QString keyPart;
             QString valuePart;
             if (!splitKeyValue(lines_[i], keyPart, valuePart))
+            {
                 continue;
+            }
+
             if (keyPart != key)
+            {
                 continue;
+            }
 
             QString suffix;
             const int hash = lines_[i].indexOf('#');
             const int semi = lines_[i].indexOf(';');
             int comment = -1;
             if (hash >= 0 && semi >= 0)
+            {
                 comment = std::min(hash, semi);
+            }
             else
+            {
                 comment = std::max(hash, semi);
+            }
+
             if (comment > lines_[i].indexOf('='))
+            {
                 suffix = " " + lines_[i].mid(comment);
+            }
 
             lines_[i] = QString("%1 = %2%3").arg(key, value, suffix);
             return;
@@ -237,24 +272,28 @@ public:
 
         int pos = end;
         while (pos > start + 1 && lines_[pos - 1].trimmed().isEmpty())
+        {
             --pos;
+        }
+
         lines_.insert(pos, QString("%1 = %2").arg(key, value));
     }
 
-private:
-    static bool splitKeyValue(const QString &line, QString &key,
-                              QString &value)
+  private:
+    static bool splitKeyValue(const QString &line, QString &key, QString &value)
     {
         const QString trimmed = line.trimmed();
-        if (trimmed.isEmpty() || trimmed.startsWith('#')
-            || trimmed.startsWith(';') || trimmed.startsWith('['))
+        if (trimmed.isEmpty() || trimmed.startsWith('#') || trimmed.startsWith(';') ||
+            trimmed.startsWith('['))
         {
             return false;
         }
 
         const int equals = trimmed.indexOf('=');
         if (equals <= 0)
+        {
             return false;
+        }
 
         key = trimmed.left(equals).trimmed();
         value = trimmed.mid(equals + 1).trimmed();
@@ -263,13 +302,14 @@ private:
         // getters do not see "# ...".
         for (int i = 0; i < value.size(); ++i)
         {
-            if ((value[i] == '#' || value[i] == ';')
-                && (i == 0 || value[i - 1].isSpace()))
+            if ((value[i] == '#' || value[i] == ';') && (i == 0 || value[i - 1].isSpace()))
             {
                 value = value.left(i).trimmed();
                 break;
             }
+
         }
+
         return !key.isEmpty();
     }
 
@@ -282,23 +322,32 @@ private:
         {
             const QString trimmed = lines_[i].trimmed();
             if (!trimmed.startsWith('['))
+            {
                 continue;
+            }
 
             const int close = trimmed.indexOf(']');
             if (close < 0)
+            {
                 continue;
+            }
 
             if (start < 0 && trimmed.mid(1, close - 1).trimmed() == wanted)
+            {
                 start = i;
+            }
             else if (start >= 0)
             {
                 end = i;
                 return true;
             }
+
         }
 
         if (start < 0)
+        {
             return false;
+        }
 
         end = lines_.size();
         return true;
@@ -321,10 +370,10 @@ struct SlaveSpec
 
 struct DeviceGroup
 {
-    QString     section;   // suffix of [device-<section>]; empty = [device]
-    QString     name;
-    bool        enabled = true;
-    bool        strictComplete = false;
+    QString section; // suffix of [device-<section>]; empty = [device]
+    QString name;
+    bool enabled = true;
+    bool strictComplete = false;
     QList<SlaveSpec> slaves;
     QStringList extraLines;
 };
@@ -337,16 +386,14 @@ struct DeviceModel
 
 QString defaultDevicePreamble()
 {
-    return QStringLiteral(
-        "# Expected EtherCAT slave inventory for GCM4DexRobot.\n"
-        "# Each [device-<name>] section declares one product-wise device.\n"
-        "#   enable = true|false\n"
-        "#   strict_complete = true|false\n"
-        "#   slaveN = vendor|product|revision|count|SII-name\n");
+    return QStringLiteral("# Expected EtherCAT slave inventory for GCM4DexRobot.\n"
+                          "# Each [device-<name>] section declares one product-wise device.\n"
+                          "#   enable = true|false\n"
+                          "#   strict_complete = true|false\n"
+                          "#   slaveN = vendor|product|revision|count|SII-name\n");
 }
 
-bool parseDevices(const QString &text, DeviceModel &model,
-                  QStringList &errors)
+bool parseDevices(const QString &text, DeviceModel &model, QStringList &errors)
 {
     model = DeviceModel{};
 
@@ -364,6 +411,7 @@ bool parseDevices(const QString &text, DeviceModel &model,
             firstGroup = i;
             break;
         }
+
     }
 
     if (firstGroup < 0)
@@ -379,8 +427,7 @@ bool parseDevices(const QString &text, DeviceModel &model,
     for (int i = firstGroup; i < lines.size(); ++i)
     {
         const QString trimmed = lines[i].trimmed();
-        if (trimmed.isEmpty() || trimmed.startsWith('#')
-            || trimmed.startsWith(';'))
+        if (trimmed.isEmpty() || trimmed.startsWith('#') || trimmed.startsWith(';'))
         {
             continue;
         }
@@ -390,14 +437,12 @@ bool parseDevices(const QString &text, DeviceModel &model,
             const int close = trimmed.indexOf(']');
             if (close < 0)
             {
-                errors.append(QString("line %1: malformed section header")
-                                  .arg(i + 1));
+                errors.append(QString("line %1: malformed section header").arg(i + 1));
                 current = nullptr;
                 continue;
             }
 
-            const QString sectionName =
-                trimmed.mid(1, close - 1).trimmed();
+            const QString sectionName = trimmed.mid(1, close - 1).trimmed();
 
             if (sectionName.compare("device", Qt::CaseInsensitive) == 0)
             {
@@ -417,20 +462,24 @@ bool parseDevices(const QString &text, DeviceModel &model,
             }
             else
             {
-                errors.append(QString("line %1: unsupported section [%2]")
-                                  .arg(i + 1)
-                                  .arg(sectionName));
+                errors.append(
+                    QString("line %1: unsupported section [%2]").arg(i + 1).arg(sectionName));
                 current = nullptr;
             }
+
             continue;
         }
 
         if (current == nullptr)
+        {
             continue;
+        }
 
         const int equals = trimmed.indexOf('=');
         if (equals <= 0)
+        {
             continue;
+        }
 
         const QString key = trimmed.left(equals).trimmed();
         const QString value = trimmed.mid(equals + 1).trimmed();
@@ -440,26 +489,31 @@ bool parseDevices(const QString &text, DeviceModel &model,
             current->name = value;
             continue;
         }
+
         if (key.compare("enable", Qt::CaseInsensitive) == 0)
         {
             if (!parseBool(value, current->enabled))
-                errors.append(QString("line %1: invalid enable value '%2'")
-                                  .arg(i + 1)
-                                  .arg(value));
+            {
+                errors.append(QString("line %1: invalid enable value '%2'").arg(i + 1).arg(value));
+            }
+
             continue;
         }
+
         if (key.compare("strict_complete", Qt::CaseInsensitive) == 0)
         {
             if (!parseBool(value, current->strictComplete))
-                errors.append(QString("line %1: invalid strict_complete value '%2'")
-                                  .arg(i + 1)
-                                  .arg(value));
+            {
+                errors.append(
+                    QString("line %1: invalid strict_complete value '%2'").arg(i + 1).arg(value));
+            }
+
             continue;
         }
+
         if (key.startsWith("slave", Qt::CaseInsensitive))
         {
-            const QStringList parts =
-                value.split('|', Qt::KeepEmptyParts);
+            const QStringList parts = value.split('|', Qt::KeepEmptyParts);
             if (parts.size() < 4)
             {
                 errors.append(QString("line %1: slave entry needs at least "
@@ -488,25 +542,31 @@ QString renderDevices(const DeviceModel &model)
 {
     QString out = model.preamble.trimmed();
     if (out.isEmpty())
+    {
         out = defaultDevicePreamble().trimmed();
+    }
 
     out += "\n\n";
 
     for (const DeviceGroup &group : model.groups)
     {
         if (group.section.isEmpty())
+        {
             out += "[device]\n";
+        }
         else
+        {
             out += QString("[device-%1]\n").arg(group.section);
+        }
 
-        out += QString("name = %1\n")
-                   .arg(group.name.isEmpty() ? group.section : group.name);
+        out += QString("name = %1\n").arg(group.name.isEmpty() ? group.section : group.name);
         out += QString("enable = %1\n").arg(boolText(group.enabled));
-        out += QString("strict_complete = %1\n")
-                   .arg(boolText(group.strictComplete));
+        out += QString("strict_complete = %1\n").arg(boolText(group.strictComplete));
 
         for (const QString &extra : group.extraLines)
+        {
             out += extra + "\n";
+        }
 
         for (int i = 0; i < group.slaves.size(); ++i)
         {
@@ -545,8 +605,8 @@ QStringList validateDevices(const DeviceModel &model)
         const DeviceGroup &group = model.groups[gi];
         const QString label = QString("group %1").arg(gi + 1);
 
-        if (group.section.contains('[') || group.section.contains(']')
-            || group.section.contains('\n'))
+        if (group.section.contains('[') || group.section.contains(']') ||
+            group.section.contains('\n'))
         {
             errors.append(label + ": section name contains invalid characters");
         }
@@ -554,24 +614,32 @@ QStringList validateDevices(const DeviceModel &model)
         const QString sectionKey =
             group.section.isEmpty() ? QStringLiteral("<legacy>") : group.section;
         if (sections.contains(sectionKey))
+        {
             errors.append(label + ": duplicate section '" + group.section + "'");
+        }
+
         sections.insert(sectionKey);
 
         if (group.name.isEmpty())
+        {
             errors.append(label + ": name is empty");
+        }
 
         if (group.enabled)
+        {
             anyEnabled = true;
+        }
 
         if (group.enabled && group.slaves.isEmpty())
+        {
             errors.append(label + ": enabled group has no slave entries");
+        }
 
         quint32 total = 0;
         for (int si = 0; si < group.slaves.size(); ++si)
         {
             const SlaveSpec &slave = group.slaves[si];
-            const QString slaveLabel =
-                QString("%1 slave%2").arg(label).arg(si);
+            const QString slaveLabel = QString("%1 slave%2").arg(label).arg(si);
 
             quint32 vendor = 0;
             quint32 product = 0;
@@ -579,19 +647,29 @@ QStringList validateDevices(const DeviceModel &model)
             quint32 count = 0;
 
             if (!parseUInt(slave.vendor, vendor))
+            {
                 errors.append(slaveLabel + ": invalid vendor");
+            }
 
             if (!parseUInt(slave.product, product))
+            {
                 errors.append(slaveLabel + ": invalid product");
+            }
 
             if (!parseUInt(slave.revision, revision))
+            {
                 errors.append(slaveLabel + ": invalid revision");
+            }
 
             if (!parseUInt(slave.count, count) || count == 0 || count > 16)
+            {
                 errors.append(slaveLabel + ": count must be 1..16");
+            }
 
             if (slave.name.contains('|'))
+            {
                 errors.append(slaveLabel + ": SII name may not contain '|'");
+            }
 
             total += count;
         }
@@ -600,12 +678,15 @@ QStringList validateDevices(const DeviceModel &model)
         {
             errors.append(label + QString(": %1 EC slaves declared; the "
                                           "server supports at most 16 per group")
-                                    .arg(total));
+                                      .arg(total));
         }
+
     }
 
     if (!anyEnabled)
+    {
         errors.append("no enabled device group");
+    }
 
     return errors;
 }
@@ -615,7 +696,7 @@ QStringList validateDevices(const DeviceModel &model)
 // ---------------------------------------------------------------------------
 class ConfigWindow final : public QMainWindow
 {
-public:
+  public:
     ConfigWindow()
     {
         setWindowTitle("GCM4DR Configuration Editor");
@@ -627,52 +708,86 @@ public:
 
         loadDefaults();
         savedGcmState_ = gcmState();
-        QTimer::singleShot(0, systemPage_, [this] { systemPage_->initialize(); });
-    }
-    ~ConfigWindow() override { systemPage_->shutdown(); }
+        QTimer::singleShot(0, systemPage_,
+                           [this]
+                           {
+                               systemPage_->initialize();
+                           });
 
-protected:
-    void closeEvent(QCloseEvent *event) override {
-        if (gcmState() != savedGcmState_) {
-            const auto answer = QMessageBox::warning(this, "Unsaved GCM configuration",
+    }
+
+    ~ConfigWindow() override
+    {
+        systemPage_->shutdown();
+    }
+
+  protected:
+    void closeEvent(QCloseEvent *event) override
+    {
+        if (gcmState() != savedGcmState_)
+        {
+            const auto answer = QMessageBox::warning(
+                this, "Unsaved GCM configuration",
                 "The GCM configuration has unsaved changes. Save before exiting?",
-                QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
-                QMessageBox::Save);
-            if (answer == QMessageBox::Cancel) { event->ignore(); return; }
-            if (answer == QMessageBox::Save) {
-                saveGcm();
-                if (gcmState() != savedGcmState_) { event->ignore(); return; }
+                QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+            if (answer == QMessageBox::Cancel)
+            {
+                event->ignore();
+                return;
             }
+
+            if (answer == QMessageBox::Save)
+            {
+                saveGcm();
+                if (gcmState() != savedGcmState_)
+                {
+                    event->ignore();
+                    return;
+                }
+
+            }
+
         }
+
         systemPage_->shutdown();
         event->accept();
     }
 
-
-
-private:
+  private:
     QTabWidget *buildTabs()
     {
         auto *tabs = new QTabWidget(this);
         tabs_ = tabs;
         systemPage_ = new SystemPage(this);
-        systemPage_->saveInterfaces = [this](const QStringList &values) {
-            if (gcmPath_.isEmpty()) {
-                QMessageBox::warning(this, "No configuration file", "Open gcm4dr.ini before saving interfaces.");
+        systemPage_->saveInterfaces = [this](const QStringList &values)
+        {
+            if (gcmPath_.isEmpty())
+            {
+                QMessageBox::warning(this, "No configuration file",
+                                     "Open gcm4dr.ini before saving interfaces.");
                 return false;
             }
-            IniDocument document; QString error;
-            if (!document.load(gcmPath_, error)) {
-                QMessageBox::warning(this, "Cannot load configuration", error); return false;
+
+            IniDocument document;
+            QString error;
+            if (!document.load(gcmPath_, error))
+            {
+                QMessageBox::warning(this, "Cannot load configuration", error);
+                return false;
             }
+
             document.setFirstValue("global", "interfaces", values.join(", "));
-            if (!document.save(gcmPath_, error)) {
-                QMessageBox::warning(this, "Cannot save interfaces", error); return false;
+            if (!document.save(gcmPath_, error))
+            {
+                QMessageBox::warning(this, "Cannot save interfaces", error);
+                return false;
             }
+
             gcmDoc_.setFirstValue("global", "interfaces", values.join(", "));
             interfacesDisplay_->setText(values.join(", "));
             return true;
         };
+
         tabs->addTab(systemPage_, "System");
 #ifdef _WIN32
         tabs->addTab(buildGcmTab(), "gcm4dr.windows.ini");
@@ -688,25 +803,48 @@ private:
         QMenu *file = menuBar()->addMenu("&File");
 
         QAction *openGcm = file->addAction("Open gcm4dr.ini...");
-        connect(openGcm, &QAction::triggered, this, [this] { browseGcm(); });
+        connect(openGcm, &QAction::triggered, this,
+                [this]
+                {
+                    browseGcm();
+                });
+
         QAction *saveGcmAction = file->addAction("Save gcm4dr.ini");
         connect(saveGcmAction, &QAction::triggered, this,
-                [this] { saveGcm(); });
+                [this]
+                {
+                    saveGcm();
+                });
+
         QAction *saveGcmAsAction = file->addAction("Save gcm4dr.ini as...");
         connect(saveGcmAsAction, &QAction::triggered, this,
-                [this] { saveGcmAs(); });
+                [this]
+                {
+                    saveGcmAs();
+                });
 
         file->addSeparator();
 
         QAction *openDevices = file->addAction("Open devices.ini...");
         connect(openDevices, &QAction::triggered, this,
-                [this] { browseDevices(); });
+                [this]
+                {
+                    browseDevices();
+                });
+
         QAction *saveDevicesAction = file->addAction("Save devices.ini");
         connect(saveDevicesAction, &QAction::triggered, this,
-                [this] { saveDevices(); });
+                [this]
+                {
+                    saveDevices();
+                });
+
         QAction *saveDevicesAsAction = file->addAction("Save devices.ini as...");
         connect(saveDevicesAsAction, &QAction::triggered, this,
-                [this] { saveDevicesAs(); });
+                [this]
+                {
+                    saveDevicesAs();
+                });
 
         file->addSeparator();
         QAction *quit = file->addAction("Quit");
@@ -714,14 +852,17 @@ private:
 
         QMenu *help = menuBar()->addMenu("&Help");
         QAction *about = help->addAction("About");
-        connect(about, &QAction::triggered, this, [this]
-        {
-            QMessageBox::about(this, "GCM4DR Configuration Editor",
-                "Edit the master configuration and device inventory files.\n\n"
-                "The gcm4dr.ini editor preserves existing comments. "
-                "The devices.ini editor rewrites [device-*] sections from "
-                "the table model.");
-        });
+        connect(about, &QAction::triggered, this,
+                [this]
+                {
+                    QMessageBox::about(
+                        this, "GCM4DR Configuration Editor",
+                        "Edit the master configuration and device inventory files.\n\n"
+                        "The gcm4dr.ini editor preserves existing comments. "
+                        "The devices.ini editor rewrites [device-*] sections from "
+                        "the table model.");
+                });
+
     }
 
     // ---- gcm4dr.ini tab --------------------------------------------------
@@ -746,14 +887,33 @@ private:
         pathRow->addWidget(reload);
         layout->addLayout(pathRow);
 
-        connect(open, &QPushButton::clicked, this, [this] { browseGcm(); });
-        connect(save, &QPushButton::clicked, this, [this] { saveGcm(); });
-        connect(saveAs, &QPushButton::clicked, this, [this] { saveGcmAs(); });
-        connect(reload, &QPushButton::clicked, this, [this]
-        {
-            if (!gcmPath_.isEmpty())
-                loadGcm(gcmPath_);
-        });
+        connect(open, &QPushButton::clicked, this,
+                [this]
+                {
+                    browseGcm();
+                });
+
+        connect(save, &QPushButton::clicked, this,
+                [this]
+                {
+                    saveGcm();
+                });
+
+        connect(saveAs, &QPushButton::clicked, this,
+                [this]
+                {
+                    saveGcmAs();
+                });
+
+        connect(reload, &QPushButton::clicked, this,
+                [this]
+                {
+                    if (!gcmPath_.isEmpty())
+                    {
+                        loadGcm(gcmPath_);
+                    }
+
+                });
 
         auto *scroll = new QScrollArea(page);
         scroll->setWidgetResizable(true);
@@ -780,38 +940,66 @@ private:
         auto *deviceEdit = new QPushButton("Edit", global);
         deviceEdit->setToolTip("Open device_config in the devices.ini editor");
         deviceRow->addWidget(deviceEdit);
-        connect(deviceEdit, &QPushButton::clicked, this, [this] {
-            QString path = deviceConfig_->text().trimmed();
-            if (path.isEmpty()) {
-                QMessageBox::warning(this, "No inventory selected", "Select device_config first.");
-                return;
-            }
-            if (QFileInfo(path).isRelative() && !QFileInfo::exists(path)) {
-                const QDir directory = QFileInfo(gcmPath_).absoluteDir();
-                auto candidate = directory.filePath(path);
-                if (!QFileInfo::exists(candidate) && QFileInfo(path).path() == "config")
-                    candidate = directory.filePath(QFileInfo(path).fileName());
-                path = candidate;
-            }
-            path = QFileInfo(path).absoluteFilePath();
-            if (path != QFileInfo(devicesPath_).absoluteFilePath() || devicesPath_.isEmpty()) {
-                if (QMessageBox::question(this, "Open device inventory",
-                        "Load the selected inventory? Unsaved edits in devices.ini will be replaced.",
-                        QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) return;
-                loadDevices(path);
-                if (QFileInfo(devicesPath_).absoluteFilePath() != path) return;
-            }
-            tabs_->setCurrentIndex(2);
-        });
+        connect(deviceEdit, &QPushButton::clicked, this,
+                [this]
+                {
+                    QString path = deviceConfig_->text().trimmed();
+                    if (path.isEmpty())
+                    {
+                        QMessageBox::warning(this, "No inventory selected",
+                                             "Select device_config first.");
+                        return;
+                    }
+
+                    if (QFileInfo(path).isRelative() && !QFileInfo::exists(path))
+                    {
+                        const QDir directory = QFileInfo(gcmPath_).absoluteDir();
+                        auto candidate = directory.filePath(path);
+                        if (!QFileInfo::exists(candidate) && QFileInfo(path).path() == "config")
+                        {
+                            candidate = directory.filePath(QFileInfo(path).fileName());
+                        }
+
+                        path = candidate;
+                    }
+
+                    path = QFileInfo(path).absoluteFilePath();
+                    if (path != QFileInfo(devicesPath_).absoluteFilePath() ||
+                        devicesPath_.isEmpty())
+                    {
+                        if (QMessageBox::question(this, "Open device inventory",
+                                                  "Load the selected inventory? Unsaved edits in "
+                                                  "devices.ini will be replaced.",
+                                                  QMessageBox::Yes | QMessageBox::No) !=
+                            QMessageBox::Yes)
+                        {
+                            return;
+                        }
+
+                        loadDevices(path);
+                        if (QFileInfo(devicesPath_).absoluteFilePath() != path)
+                        {
+                            return;
+                        }
+
+                    }
+
+                    tabs_->setCurrentIndex(2);
+                });
+
         globalForm->addRow("device_config", deviceRow);
-        connect(deviceBrowse, &QPushButton::clicked, this, [this]
-        {
-            const QString file = QFileDialog::getOpenFileName(
-                this, "Select devices.ini", deviceConfig_->text(),
-                "INI files (*.ini);;All files (*)");
-            if (!file.isEmpty())
-                deviceConfig_->setText(file);
-        });
+        connect(deviceBrowse, &QPushButton::clicked, this,
+                [this]
+                {
+                    const QString file = QFileDialog::getOpenFileName(
+                        this, "Select devices.ini", deviceConfig_->text(),
+                        "INI files (*.ini);;All files (*)");
+                    if (!file.isEmpty())
+                    {
+                        deviceConfig_->setText(file);
+                    }
+
+                });
 
         contentLayout->addWidget(global);
 
@@ -855,13 +1043,17 @@ private:
         esiRequired_->addItem("1 - required", 1);
         esiForm->addRow("required", esiRequired_);
         contentLayout->addWidget(esi);
-        connect(esiBrowse, &QPushButton::clicked, this, [this]
-        {
-            const QString dir = QFileDialog::getExistingDirectory(
-                this, "Select ESI directory", esiPath_->text());
-            if (!dir.isEmpty())
-                esiPath_->setText(dir);
-        });
+        connect(esiBrowse, &QPushButton::clicked, this,
+                [this]
+                {
+                    const QString dir = QFileDialog::getExistingDirectory(
+                        this, "Select ESI directory", esiPath_->text());
+                    if (!dir.isEmpty())
+                    {
+                        esiPath_->setText(dir);
+                    }
+
+                });
 
         contentLayout->addStretch(1);
         scroll->setWidget(content);
@@ -869,9 +1061,8 @@ private:
         return page;
     }
 
-    void addSpinRow(QFormLayout *form, QMap<QString, QSpinBox *> &map,
-                    const QString &key, const int min, const int max,
-                    const int value)
+    void addSpinRow(QFormLayout *form, QMap<QString, QSpinBox *> &map, const QString &key,
+                    const int min, const int max, const int value)
     {
         auto *spin = new QSpinBox(form->parentWidget());
         spin->setRange(min, max);
@@ -898,31 +1089,34 @@ private:
 
         strictMode_->setCurrentIndex(
             doc.value("global", "strict_slave_mode", "1").toInt() == 0 ? 0 : 1);
-        deviceConfig_->setText(
-            doc.value("global", "device_config", defaultDevicesPath));
+        deviceConfig_->setText(doc.value("global", "device_config", defaultDevicesPath));
 
         for (auto it = ipcSpins_.begin(); it != ipcSpins_.end(); ++it)
         {
             bool ok = false;
-            const int value =
-                doc.value("ipc", it.key()).toInt(&ok);
+            const int value = doc.value("ipc", it.key()).toInt(&ok);
             if (ok)
+            {
                 it.value()->setValue(value);
+            }
+
         }
 
-        cyclicMailbox_->setCurrentIndex(
-            doc.value("sdo", "cyclic_mailbox", "1").toInt() == 0 ? 0 : 1);
+        cyclicMailbox_->setCurrentIndex(doc.value("sdo", "cyclic_mailbox", "1").toInt() == 0 ? 0
+                                                                                             : 1);
         for (auto it = sdoSpins_.begin(); it != sdoSpins_.end(); ++it)
         {
             bool ok = false;
             const int value = doc.value("sdo", it.key()).toInt(&ok);
             if (ok)
+            {
                 it.value()->setValue(value);
+            }
+
         }
 
         esiPath_->setText(doc.value("esi", "path", defaultEsiPath));
-        esiRequired_->setCurrentIndex(
-            doc.value("esi", "required", "0").toInt() == 0 ? 0 : 1);
+        esiRequired_->setCurrentIndex(doc.value("esi", "required", "0").toInt() == 0 ? 0 : 1);
 
         savedGcmState_ = gcmState();
         statusBar()->showMessage("Loaded " + path, 4000);
@@ -935,25 +1129,37 @@ private:
             saveGcmAs();
             return;
         }
+
         storeGcm(gcmPath_);
     }
 
     void saveGcmAs()
     {
         const QString path = QFileDialog::getSaveFileName(
-            this, "Save gcm4dr.ini", gcmPath_.isEmpty()
-                ? defaultGcmPath : gcmPath_,
+            this, "Save gcm4dr.ini", gcmPath_.isEmpty() ? defaultGcmPath : gcmPath_,
             "INI files (*.ini);;All files (*)");
         if (!path.isEmpty())
+        {
             storeGcm(path);
+        }
+
     }
 
-    QStringList gcmState() const {
+    QStringList gcmState() const
+    {
         QStringList state{deviceConfig_->text(), QString::number(strictMode_->currentIndex()),
-            QString::number(cyclicMailbox_->currentIndex()), esiPath_->text(),
-            QString::number(esiRequired_->currentIndex())};
-        for (auto *spin : ipcSpins_) state << QString::number(spin->value());
-        for (auto *spin : sdoSpins_) state << QString::number(spin->value());
+                          QString::number(cyclicMailbox_->currentIndex()), esiPath_->text(),
+                          QString::number(esiRequired_->currentIndex())};
+        for (auto *spin : ipcSpins_)
+        {
+            state << QString::number(spin->value());
+        }
+
+        for (auto *spin : sdoSpins_)
+        {
+            state << QString::number(spin->value());
+        }
+
         return state;
     }
 
@@ -965,21 +1171,23 @@ private:
         doc.setValue("global", "device_config", deviceConfig_->text());
 
         for (auto it = ipcSpins_.begin(); it != ipcSpins_.end(); ++it)
+        {
             doc.setValue("ipc", it.key(), QString::number(it.value()->value()));
+        }
 
         doc.setValue("sdo", "cyclic_mailbox",
                      cyclicMailbox_->currentData().toInt() == 0 ? "0" : "1");
         for (auto it = sdoSpins_.begin(); it != sdoSpins_.end(); ++it)
+        {
             doc.setValue("sdo", it.key(), QString::number(it.value()->value()));
+        }
 
         doc.setValue("esi", "path", esiPath_->text());
-        doc.setValue("esi", "required",
-                     esiRequired_->currentData().toInt() == 0 ? "0" : "1");
+        doc.setValue("esi", "required", esiRequired_->currentData().toInt() == 0 ? "0" : "1");
 
         if (deviceConfig_->text().trimmed().isEmpty())
         {
-            QMessageBox::warning(this, "Invalid configuration",
-                                 "device_config must not be empty.");
+            QMessageBox::warning(this, "Invalid configuration", "device_config must not be empty.");
             return;
         }
 
@@ -1000,11 +1208,13 @@ private:
     void browseGcm()
     {
         const QString path = QFileDialog::getOpenFileName(
-            this, "Open gcm4dr.ini", gcmPath_.isEmpty()
-                ? defaultGcmPath : gcmPath_,
+            this, "Open gcm4dr.ini", gcmPath_.isEmpty() ? defaultGcmPath : gcmPath_,
             "INI files (*.ini);;All files (*)");
         if (!path.isEmpty())
+        {
             loadGcm(path);
+        }
+
     }
 
     // ---- devices.ini tab -------------------------------------------------
@@ -1019,17 +1229,26 @@ private:
         devicesPathLabel_->setReadOnly(true);
         pathRow->addWidget(devicesPathLabel_, 1);
         auto *apply = new QPushButton("Apply to GCM", page);
-        apply->setToolTip("Copy this inventory path to device_config; save the GCM configuration to persist it");
+        apply->setToolTip(
+            "Copy this inventory path to device_config; save the GCM configuration to persist it");
         pathRow->addWidget(apply);
-        connect(apply, &QPushButton::clicked, this, [this] {
-            if (devicesPath_.isEmpty()) {
-                QMessageBox::warning(this, "No inventory loaded", "Open or save a devices.ini file first.");
-                return;
-            }
-            deviceConfig_->setText(QFileInfo(devicesPath_).absoluteFilePath());
-            tabs_->setCurrentIndex(1);
-            statusBar()->showMessage("Inventory path applied to device_config. Save the GCM configuration to persist it.", 6000);
-        });
+        connect(apply, &QPushButton::clicked, this,
+                [this]
+                {
+                    if (devicesPath_.isEmpty())
+                    {
+                        QMessageBox::warning(this, "No inventory loaded",
+                                             "Open or save a devices.ini file first.");
+                        return;
+                    }
+
+                    deviceConfig_->setText(QFileInfo(devicesPath_).absoluteFilePath());
+                    tabs_->setCurrentIndex(1);
+                    statusBar()->showMessage("Inventory path applied to device_config. Save the "
+                                             "GCM configuration to persist it.",
+                                             6000);
+                });
+
         auto *open = new QPushButton("Open...", page);
         auto *save = new QPushButton("Save", page);
         auto *saveAs = new QPushButton("Save As...", page);
@@ -1040,15 +1259,33 @@ private:
         pathRow->addWidget(reload);
         layout->addLayout(pathRow);
 
-        connect(open, &QPushButton::clicked, this, [this] { browseDevices(); });
-        connect(save, &QPushButton::clicked, this, [this] { saveDevices(); });
+        connect(open, &QPushButton::clicked, this,
+                [this]
+                {
+                    browseDevices();
+                });
+
+        connect(save, &QPushButton::clicked, this,
+                [this]
+                {
+                    saveDevices();
+                });
+
         connect(saveAs, &QPushButton::clicked, this,
-                [this] { saveDevicesAs(); });
-        connect(reload, &QPushButton::clicked, this, [this]
-        {
-            if (!devicesPath_.isEmpty())
-                loadDevices(devicesPath_);
-        });
+                [this]
+                {
+                    saveDevicesAs();
+                });
+
+        connect(reload, &QPushButton::clicked, this,
+                [this]
+                {
+                    if (!devicesPath_.isEmpty())
+                    {
+                        loadDevices(devicesPath_);
+                    }
+
+                });
 
         auto *splitter = new QSplitter(page);
 
@@ -1082,9 +1319,11 @@ private:
 
         rightLayout->addWidget(new QLabel("EC slaves", right));
         slaveTable_ = new QTableWidget(0, 5, right);
-        slaveTable_->setHorizontalHeaderLabels(
-            QStringList() << "Vendor" << "Product" << "Revision" << "Count"
-                          << "SII name");
+        slaveTable_->setHorizontalHeaderLabels(QStringList() << "Vendor"
+                                                             << "Product"
+                                                             << "Revision"
+                                                             << "Count"
+                                                             << "SII name");
         slaveTable_->horizontalHeader()->setStretchLastSection(true);
         slaveTable_->verticalHeader()->setVisible(false);
         slaveTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -1105,42 +1344,78 @@ private:
         layout->addWidget(splitter, 1);
 
         connect(groupList_, &QListWidget::currentRowChanged, this,
-                [this](const int row) { selectGroup(row); });
-        connect(groupName_, &QLineEdit::textChanged, this, [this]
-        {
-            if (updating_ || currentGroup_ < 0
-                || currentGroup_ >= groups_.size())
-                return;
-            groups_[currentGroup_].name = groupName_->text().trimmed();
-            refreshGroupItem(currentGroup_);
-        });
-        connect(groupEnabled_, &QCheckBox::toggled, this, [this](const bool)
-        {
-            if (!updating_ && currentGroup_ >= 0)
-                groups_[currentGroup_].enabled = groupEnabled_->isChecked();
-        });
-        connect(groupStrict_, &QCheckBox::toggled, this, [this](const bool)
-        {
-            if (!updating_ && currentGroup_ >= 0)
-                groups_[currentGroup_].strictComplete =
-                    groupStrict_->isChecked();
-        });
+                [this](const int row)
+                {
+                    selectGroup(row);
+                });
+
+        connect(groupName_, &QLineEdit::textChanged, this,
+                [this]
+                {
+                    if (updating_ || currentGroup_ < 0 || currentGroup_ >= groups_.size())
+                    {
+                        return;
+                    }
+
+                    groups_[currentGroup_].name = groupName_->text().trimmed();
+                    refreshGroupItem(currentGroup_);
+                });
+
+        connect(groupEnabled_, &QCheckBox::toggled, this,
+                [this](const bool)
+                {
+                    if (!updating_ && currentGroup_ >= 0)
+                    {
+                        groups_[currentGroup_].enabled = groupEnabled_->isChecked();
+                    }
+
+                });
+
+        connect(groupStrict_, &QCheckBox::toggled, this,
+                [this](const bool)
+                {
+                    if (!updating_ && currentGroup_ >= 0)
+                    {
+                        groups_[currentGroup_].strictComplete = groupStrict_->isChecked();
+                    }
+
+                });
+
         connect(addGroupButton, &QPushButton::clicked, this,
-                [this] { addGroup(); });
+                [this]
+                {
+                    addGroup();
+                });
+
         connect(dupGroup, &QPushButton::clicked, this,
-                [this] { duplicateGroup(); });
-        connect(delGroup, &QPushButton::clicked, this, [this] { removeGroup(); });
-        connect(addSlave, &QPushButton::clicked, this, [this]
-        {
-            addSlaveRow(SlaveSpec{"0x00000001", "0x00000001",
-                                  "0x00000001", "1", QString()});
-        });
-        connect(delSlave, &QPushButton::clicked, this, [this]
-        {
-            const int row = slaveTable_->currentRow();
-            if (row >= 0)
-                slaveTable_->removeRow(row);
-        });
+                [this]
+                {
+                    duplicateGroup();
+                });
+
+        connect(delGroup, &QPushButton::clicked, this,
+                [this]
+                {
+                    removeGroup();
+                });
+
+        connect(
+            addSlave, &QPushButton::clicked, this,
+            [this]
+            {
+                addSlaveRow(SlaveSpec{"0x00000001", "0x00000001", "0x00000001", "1", QString()});
+            });
+
+        connect(delSlave, &QPushButton::clicked, this,
+                [this]
+                {
+                    const int row = slaveTable_->currentRow();
+                    if (row >= 0)
+                    {
+                        slaveTable_->removeRow(row);
+                    }
+
+                });
 
         return page;
     }
@@ -1148,18 +1423,28 @@ private:
     void refreshGroupItem(const int index)
     {
         if (index < 0 || index >= groups_.size() || index >= groupList_->count())
+        {
             return;
+        }
 
         const DeviceGroup &group = groups_[index];
         QString text = group.name.isEmpty() ? group.section : group.name;
         if (!group.enabled)
+        {
             text += " (disabled)";
+        }
+
         if (group.strictComplete)
+        {
             text += " [strict]";
+        }
 
         QSignalBlocker blocker(groupList_);
         if (QListWidgetItem *item = groupList_->item(index))
+        {
             item->setText(text);
+        }
+
     }
 
     void refreshGroupList()
@@ -1170,22 +1455,33 @@ private:
         {
             QString text = group.name.isEmpty() ? group.section : group.name;
             if (!group.enabled)
+            {
                 text += " (disabled)";
+            }
+
             if (group.strictComplete)
+            {
                 text += " [strict]";
+            }
+
             groupList_->addItem(text);
         }
 
         updating_ = true;
         if (currentGroup_ >= 0 && currentGroup_ < groupList_->count())
+        {
             groupList_->setCurrentRow(currentGroup_);
+        }
+
         updating_ = false;
     }
 
     void syncCurrentGroup()
     {
         if (currentGroup_ < 0 || currentGroup_ >= groups_.size())
+        {
             return;
+        }
 
         DeviceGroup &group = groups_[currentGroup_];
         group.name = groupName_->text().trimmed();
@@ -1201,6 +1497,7 @@ private:
                 const QTableWidgetItem *cell = slaveTable_->item(row, column);
                 return cell != nullptr ? cell->text().trimmed() : QString();
             };
+
             slave.vendor = item(0);
             slave.product = item(1);
             slave.revision = item(2);
@@ -1208,6 +1505,7 @@ private:
             slave.name = item(4);
             group.slaves.append(slave);
         }
+
     }
 
     void loadGroupToWidgets()
@@ -1226,14 +1524,19 @@ private:
         groupStrict_->setChecked(group.strictComplete);
         slaveTable_->setRowCount(0);
         for (const SlaveSpec &slave : group.slaves)
+        {
             addSlaveRow(slave);
+        }
+
         updating_ = false;
     }
 
     void selectGroup(const int row)
     {
         if (row == currentGroup_)
+        {
             return;
+        }
 
         syncCurrentGroup();
         currentGroup_ = row;
@@ -1244,11 +1547,13 @@ private:
     {
         const int row = slaveTable_->rowCount();
         slaveTable_->insertRow(row);
-        const std::array<QString, 5> values{
-            slave.vendor, slave.product, slave.revision, slave.count,
-            slave.name};
+        const std::array<QString, 5> values{slave.vendor, slave.product, slave.revision,
+                                            slave.count, slave.name};
         for (int column = 0; column < 5; ++column)
+        {
             slaveTable_->setItem(row, column, new QTableWidgetItem(values[column]));
+        }
+
     }
 
     void addGroup()
@@ -1260,8 +1565,7 @@ private:
         group.name = "NewDevice";
         group.enabled = true;
         group.strictComplete = false;
-        group.slaves.append(SlaveSpec{"0x00000001", "0x00000001",
-                                      "0x00000001", "1", "NewDevice"});
+        group.slaves.append(SlaveSpec{"0x00000001", "0x00000001", "0x00000001", "1", "NewDevice"});
 
         groups_.append(group);
         currentGroup_ = groups_.size() - 1;
@@ -1274,7 +1578,9 @@ private:
     {
         syncCurrentGroup();
         if (currentGroup_ < 0 || currentGroup_ >= groups_.size())
+        {
             return;
+        }
 
         DeviceGroup copy = groups_[currentGroup_];
         copy.section += "Copy";
@@ -1288,14 +1594,17 @@ private:
     void removeGroup()
     {
         if (currentGroup_ < 0 || currentGroup_ >= groups_.size())
+        {
             return;
+        }
 
-        const auto answer = QMessageBox::question(
-            this, "Remove device group",
-            QString("Remove group '%1'?")
-                .arg(groups_[currentGroup_].name));
+        const auto answer =
+            QMessageBox::question(this, "Remove device group",
+                                  QString("Remove group '%1'?").arg(groups_[currentGroup_].name));
         if (answer != QMessageBox::Yes)
+        {
             return;
+        }
 
         groups_.removeAt(currentGroup_);
         currentGroup_ = groups_.isEmpty() ? -1 : 0;
@@ -1309,8 +1618,7 @@ private:
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
         {
             QMessageBox::critical(this, "Open failed",
-                                  QString("cannot open %1: %2")
-                                      .arg(path, file.errorString()));
+                                  QString("cannot open %1: %2").arg(path, file.errorString()));
             return;
         }
 
@@ -1319,8 +1627,7 @@ private:
         QStringList errors;
         if (!parseDevices(text, model, errors))
         {
-            QMessageBox::critical(this, "Parse failed",
-                                  errors.join("\n"));
+            QMessageBox::critical(this, "Parse failed", errors.join("\n"));
             return;
         }
 
@@ -1333,9 +1640,14 @@ private:
         loadGroupToWidgets();
 
         if (!errors.isEmpty())
+        {
             statusBar()->showMessage(errors.join("; "), 8000);
+        }
         else
+        {
             statusBar()->showMessage("Loaded " + path, 4000);
+        }
+
     }
 
     void saveDevices()
@@ -1345,17 +1657,20 @@ private:
             saveDevicesAs();
             return;
         }
+
         storeDevices(devicesPath_);
     }
 
     void saveDevicesAs()
     {
         const QString path = QFileDialog::getSaveFileName(
-            this, "Save devices.ini", devicesPath_.isEmpty()
-                ? defaultDevicesPath : devicesPath_,
+            this, "Save devices.ini", devicesPath_.isEmpty() ? defaultDevicesPath : devicesPath_,
             "INI files (*.ini);;All files (*)");
         if (!path.isEmpty())
+        {
             storeDevices(path);
+        }
+
     }
 
     void storeDevices(const QString &path)
@@ -1368,8 +1683,7 @@ private:
         const QStringList errors = validateDevices(model);
         if (!errors.isEmpty())
         {
-            QMessageBox::warning(this, "Invalid device inventory",
-                                 errors.join("\n"));
+            QMessageBox::warning(this, "Invalid device inventory", errors.join("\n"));
             return;
         }
 
@@ -1377,8 +1691,7 @@ private:
         if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
         {
             QMessageBox::critical(this, "Save failed",
-                                  QString("cannot open %1: %2")
-                                      .arg(path, file.errorString()));
+                                  QString("cannot open %1: %2").arg(path, file.errorString()));
             return;
         }
 
@@ -1386,8 +1699,7 @@ private:
         if (file.write(data) != data.size() || !file.commit())
         {
             QMessageBox::critical(this, "Save failed",
-                                  QString("cannot write %1: %2")
-                                      .arg(path, file.errorString()));
+                                  QString("cannot write %1: %2").arg(path, file.errorString()));
             return;
         }
 
@@ -1401,44 +1713,64 @@ private:
     void browseDevices()
     {
         const QString path = QFileDialog::getOpenFileName(
-            this, "Open devices.ini", devicesPath_.isEmpty()
-                ? defaultDevicesPath : devicesPath_,
+            this, "Open devices.ini", devicesPath_.isEmpty() ? defaultDevicesPath : devicesPath_,
             "INI files (*.ini);;All files (*)");
         if (!path.isEmpty())
+        {
             loadDevices(path);
+        }
+
     }
 
     void loadDefaults()
     {
         QStringList roots;
 #ifdef _WIN32
-        roots << QDir(qEnvironmentVariable("ProgramData", "C:/ProgramData")).filePath("DexRobot/GCM/config");
+        roots << QDir(qEnvironmentVariable("ProgramData", "C:/ProgramData"))
+                     .filePath("DexRobot/GCM/config");
 #else
         roots << "/etc/dexrobot";
 #endif
         // Resolve repository configs relative to the executable too, so
         // double-clicking a build output works regardless of its launch CWD.
         QDir directory(QCoreApplication::applicationDirPath());
-        for (int level = 0; level < 8; ++level) {
+        for (int level = 0; level < 8; ++level)
+        {
             roots << directory.filePath("config");
-            if (!directory.cdUp()) break;
+            if (!directory.cdUp())
+            {
+                break;
+            }
+
         }
+
         roots << QDir::current().filePath("config");
         roots.removeDuplicates();
-        for (const auto &root : roots) {
+        for (const auto &root : roots)
+        {
 #ifdef _WIN32
             const auto candidate = QDir(root).filePath("gcm4dr.windows.ini");
 #else
             const auto candidate = QDir(root).filePath("gcm4dr.ini");
 #endif
-            if (!QFileInfo(candidate).isFile()) continue;
+            if (!QFileInfo(candidate).isFile())
+            {
+                continue;
+            }
+
             loadGcm(QFileInfo(candidate).absoluteFilePath());
             // Keep the inventory from the same configuration directory.
             const auto devices = QDir(root).filePath("devices.ini");
-            if (QFileInfo(devices).isFile()) loadDevices(QFileInfo(devices).absoluteFilePath());
+            if (QFileInfo(devices).isFile())
+            {
+                loadDevices(QFileInfo(devices).absoluteFilePath());
+            }
+
             return;
         }
-        gcmPathLabel_->setPlaceholderText("No configuration found ? use Open to select an existing INI file");
+
+        gcmPathLabel_->setPlaceholderText(
+            "No configuration found ? use Open to select an existing INI file");
     }
 
     QStringList savedGcmState_;
@@ -1477,36 +1809,72 @@ int main(int argc, char **argv)
     app.setWindowIcon(QIcon(":/dexrobot/icon.png"));
     app.setApplicationName("GCM4DR Configuration Editor");
 
-    if (app.arguments().contains("--system-self-test")) {
+    if (app.arguments().contains("--system-self-test"))
+    {
         QTemporaryDir temporary;
         const QString path = temporary.filePath("gcm4dr.ini");
         QFile file(path);
-        if (!file.open(QIODevice::WriteOnly)) return 10;
-        file.write("# preserved\n[global]\nstrict_slave_mode=1\ninterfaces=old\ninterfaces=duplicate\n[ipc]\npdo_queue_depth=8\n");
+        if (!file.open(QIODevice::WriteOnly))
+        {
+            return 10;
+        }
+
+        file.write("# "
+                   "preserved\n[global]\nstrict_slave_mode=1\ninterfaces=old\ninterfaces="
+                   "duplicate\n[ipc]\npdo_queue_depth=8\n");
         file.close();
-        IniDocument document; QString error;
-        if (!document.load(path, error)) return 11;
+        IniDocument document;
+        QString error;
+        if (!document.load(path, error))
+        {
+            return 11;
+        }
+
         const QString value = "eth0, \\Device\\NPF_{TEST}";
         document.setFirstValue("global", "interfaces", value);
-        if (!document.save(path, error)) return 12;
-        if (!file.open(QIODevice::ReadOnly)) return 13;
-        auto saved = file.readAll(); file.close();
+        if (!document.save(path, error))
+        {
+            return 12;
+        }
+
+        if (!file.open(QIODevice::ReadOnly))
+        {
+            return 13;
+        }
+
+        auto saved = file.readAll();
+        file.close();
         saved.replace("\r\n", "\n");
-        if (!saved.contains("[global]\ninterfaces = ") || saved.count("interfaces") != 1
-            || !saved.contains("# preserved") || !saved.contains("strict_slave_mode=1")
-            || !saved.contains("pdo_queue_depth=8")) return 14;
+        if (!saved.contains("[global]\ninterfaces = ") || saved.count("interfaces") != 1 ||
+            !saved.contains("# preserved") || !saved.contains("strict_slave_mode=1") ||
+            !saved.contains("pdo_queue_depth=8"))
+        {
+            return 14;
+        }
+
         SystemPage page;
         page.setSavedInterfaces("eth0, eth0, eth1");
         auto *list = page.findChild<QListWidget *>("serviceInterfaces");
         auto *combo = page.findChild<QComboBox *>("systemInterfaces");
-        if (!list || list->count() != 2 || list->isEnabled() || !combo || !combo->isEnabled()) return 15;
+        if (!list || list->count() != 2 || list->isEnabled() || !combo || !combo->isEnabled())
+        {
+            return 15;
+        }
+
         return 0;
     }
+
     ConfigWindow window;
     window.show();
     if (app.arguments().contains("--smoke-test"))
+    {
         QTimer::singleShot(250, &app, &QApplication::quit);
+    }
+
     if (app.arguments().contains("--system-lifecycle-test"))
+    {
         QTimer::singleShot(2500, &app, &QApplication::quit);
+    }
+
     return app.exec();
 }
