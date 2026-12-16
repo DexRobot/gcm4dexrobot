@@ -16,6 +16,7 @@
 #include <QFile>
 #include <QHBoxLayout>
 #include <QGroupBox>
+#include <QDialog>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
@@ -36,6 +37,10 @@ class SystemPage final : public QWidget
 {
 public:
     std::function<bool(const QStringList &)> saveInterfaces;
+    QGroupBox *serviceStatusGroup() const { return serviceGroup_; }
+    QWidget *interfacePanel() const { return inspectionGroup_; }
+    std::function<void(const QString &)> addInterfaceToConfig;
+    std::function<void(const QString &)> interfaceChanged;
     explicit SystemPage(QWidget *parent = nullptr) : QWidget(parent)
     {
         auto *layout = new QVBoxLayout(this);
@@ -62,8 +67,8 @@ public:
             QTimer::singleShot(0, this, [this] { refreshService(); });
             serviceTimer_.start(2000);
         }
-        auto *split = new QSplitter(this);
-        auto *inspectionGroup = new QGroupBox("EtherCAT interface ? ESI and CoE", split);
+        auto *inspectionGroup = new QGroupBox("EtherCAT interface ? ESI and CoE", this);
+        inspectionGroup_ = inspectionGroup;
         auto *inspectionLayout = new QVBoxLayout(inspectionGroup);
         auto *row = new QHBoxLayout;
         interfaces_ = new QComboBox(this);
@@ -72,6 +77,9 @@ public:
         add_ = new QPushButton("Add to GCM Service", this);
         add_->setObjectName("addServiceInterface");
         row->addWidget(add_);
+        details_ = new QPushButton("Details", this);
+        details_->setEnabled(false);
+        row->addWidget(details_);
         inspectionLayout->addLayout(row);
         identifier_ = new QLabel(this);
         identifier_->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -86,44 +94,16 @@ public:
         report_->setObjectName("systemInspectionReport");
         report_->setReadOnly(true);
         report_->setPlaceholderText("SII/ESI identity and active CoE PDO maps appear here. Inspection does not load vendor ESI XML.");
-        inspectionLayout->addWidget(report_, 1);
-        auto *right = new QGroupBox("GCM service interfaces", split);
-        auto *rightLayout = new QVBoxLayout(right);
-
-        selected_ = new QListWidget(right);
-        selected_->setObjectName("serviceInterfaces");
-        rightLayout->addWidget(selected_);
-        auto *buttons = new QHBoxLayout;
-        remove_ = new QPushButton("Remove", right);
-        save_ = new QPushButton("Save", right);
-        buttons->addWidget(remove_); buttons->addWidget(save_);
-        rightLayout->addLayout(buttons);
-        layout->addWidget(split, 1);
+        report_->hide();
+        connect(details_, &QPushButton::clicked, this, [this] { showDetails(); });
+        layout->addWidget(inspectionGroup, 1);
         connect(add_, &QPushButton::clicked, this, [this] {
             const auto value = interfaces_->currentData().toString();
-            if (!value.isEmpty() && selected_->findItems(value, Qt::MatchExactly).isEmpty()) selected_->addItem(value);
-        });
-        connect(remove_, &QPushButton::clicked, this, [this] {
-            const int row = selected_->currentRow();
-            if (row < 0) return;
-            auto *removed = selected_->takeItem(row);
-            QStringList values;
-            for (int i = 0; i < selected_->count(); ++i) values << selected_->item(i)->text();
-            if (!saveInterfaces || !saveInterfaces(values)) {
-                selected_->insertItem(row, removed);
-                selected_->setCurrentRow(row);
-                return;
-            }
-            delete removed;
-            status_->setText("Interface removed and configuration synchronized. Restart GCM service to apply it.");
-        });
-        connect(save_, &QPushButton::clicked, this, [this] {
-            QStringList values;
-            for (int i = 0; i < selected_->count(); ++i) values << selected_->item(i)->text();
-            if (saveInterfaces && saveInterfaces(values)) status_->setText("Service interface list saved. Restart GCM service to apply it.");
+            if (!value.isEmpty() && addInterfaceToConfig) addInterfaceToConfig(value);
         });
         connect(interfaces_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
             identifier_->setText("[EtherCAT Interface Identifier]\n" + interfaces_->currentData().toString());
+            if (interfaceChanged) interfaceChanged(interfaces_->currentData().toString());
         });
         connect(interfaces_, qOverload<int>(&QComboBox::activated), this, [this] {
             if (initialized_) requestInspection();
@@ -132,13 +112,15 @@ public:
         connect(&probe_, &QProcess::readyReadStandardError, this, [this] { appendReport(probe_.readAllStandardError()); });
         connect(&probe_, &QProcess::started, this, [this] {
             setControls(true);
+            details_->setEnabled(true);
             status_->setText("Temporary GCM inspection active; reading identity and CoE maps (no PDO output commands).");
         });
         connect(&probe_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
-            status_->setText("Temporary GCM could not run: " + probe_.errorString()); setControls(false);
+            status_->setText("Temporary GCM could not run: " + probe_.errorString()); setControls(false); details_->setEnabled(false);
         });
         connect(&probe_, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this, [this](int code, QProcess::ExitStatus) {
             setControls(false);
+            details_->setEnabled(!report_->toPlainText().isEmpty());
             if (switching_ && !closing_) { switching_ = false; startInspection(); }
             else if (!closing_) status_->setText(QString("Temporary GCM stopped (exit %1). Select an interface to retry; check capture permissions.").arg(code));
         });
@@ -147,18 +129,14 @@ public:
                 switching_ = false;
                 if (probe_.state() != QProcess::NotRunning) probe_.write("quit\n");
                 setControls(false);
-                status_->setText("Another GCM instance is running. Stop it, then select an interface to inspect.");
+                status_->clear();
             }
         });
         setControls(false);
     }
     ~SystemPage() override { shutdown(); }
     void setSavedInterfaces(const QString &value) {
-        selected_->clear();
-        for (auto item : value.split(',', Qt::SkipEmptyParts)) {
-            item = item.trimmed();
-            if (!item.isEmpty() && selected_->findItems(item, Qt::MatchExactly).isEmpty()) selected_->addItem(item);
-        }
+        (void)value;
     }
     void initialize() {
         // Startup smoke tests must not interact with NICs or existing services.
@@ -329,6 +307,7 @@ private:
 #endif
     }
     QGroupBox *serviceGroup_ = nullptr;
+    QGroupBox *inspectionGroup_ = nullptr;
     QLabel *serviceInfo_ = nullptr;
     QPushButton *serviceButton_ = nullptr;
     QPushButton *restartButton_ = nullptr;
@@ -443,8 +422,21 @@ private:
         const auto name = interfaces_->currentData().toString();
         if (name.isEmpty() || closing_ || !otherProcesses().isEmpty()) return;
         report_->clear();
+        details_->setEnabled(false);
         status_->setText("Starting temporary GCM on " + name);
         probe_.start(executable_, {"--inspect", "-i", name});
+    }
+    void showDetails() {
+        auto *dialog = new QDialog(this, Qt::Window);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle("CoE mapping details - " + interfaces_->currentData().toString());
+        dialog->resize(760, 560);
+        auto *layout = new QVBoxLayout(dialog);
+        auto *text = new QPlainTextEdit(dialog);
+        text->setReadOnly(true);
+        text->setPlainText(report_->toPlainText());
+        layout->addWidget(text);
+        dialog->show();
     }
     void appendReport(const QByteArray &bytes) {
         if (report_->toPlainText().size() > 1024 * 1024) report_->clear();
@@ -452,15 +444,14 @@ private:
         report_->insertPlainText(QString::fromLocal8Bit(bytes));
     }
     void setControls(bool enabled) {
-        add_->setEnabled(enabled); selected_->setEnabled(enabled);
-        remove_->setEnabled(enabled); save_->setEnabled(enabled);
-        report_->setEnabled(enabled); identifier_->setEnabled(enabled); status_->setEnabled(enabled);
+        add_->setEnabled(enabled);
+        identifier_->setEnabled(enabled); status_->setEnabled(enabled);
         interfaces_->setEnabled(true);
     }
     QComboBox *interfaces_ = nullptr;
-    QPushButton *add_ = nullptr, *remove_ = nullptr, *save_ = nullptr;
+    QPushButton *add_ = nullptr;
+    QPushButton *details_ = nullptr;
     QLabel *identifier_ = nullptr, *status_ = nullptr;
-    QListWidget *selected_ = nullptr;
     QPlainTextEdit *report_ = nullptr;
     QProcess *listing_ = nullptr;
     QProcess probe_;

@@ -442,12 +442,15 @@ bool ECAdapter::loadIpcConfig(std::string &error)
 
     const std::string configPath =
         ipcConfigPath.empty() ? std::string(DEFAULT_IPC_CONFIG_PATH) : ipcConfigPath;
+    const std::string nicSection = "interface:" + interface_name;
 
     // The configuration file is mandatory; parse [ipc]/[sdo] unconditionally.
     {
         const auto read = [&](const char *key, uint32_t &target)
         {
-            return !ini.has("ipc", key) || ini.getUInt("ipc", key, target, error);
+            const std::string name(key);
+            const std::string section = ini.has(nicSection, name) ? nicSection : "ipc";
+            return !ini.has(section, name) || ini.getUInt(section, name, target, error);
         };
 
         const bool ok = read("pdo_queue_depth", ipcConfig.pdoQueueDepth) &&
@@ -471,8 +474,25 @@ bool ECAdapter::loadIpcConfig(std::string &error)
         // [sdo] controls how the PDO thread paces the SDO mailbox.
         const auto readSdo = [&](const char *key, uint32_t &target)
         {
-            return !ini.has("sdo", key) || ini.getUInt("sdo", key, target, error);
+            const std::string section = ini.has(nicSection, key) ? nicSection : "sdo";
+            return !ini.has(section, key) || ini.getUInt(section, key, target, error);
         };
+
+        uint32_t busCheckInterval = cfg.busCheckIntervalMs;
+        if (ini.has(nicSection, "bus_check_interval_ms"))
+        {
+            if (!ini.getUInt(nicSection, "bus_check_interval_ms", busCheckInterval, error))
+                return false;
+        }
+        else if (ini.has("global", "bus_check_interval_ms") &&
+                 !ini.getUInt("global", "bus_check_interval_ms", busCheckInterval, error))
+            return false;
+        if (busCheckInterval < 100 || busCheckInterval > 60000)
+        {
+            error = "bus_check_interval_ms must be between 100 and 60000";
+            return false;
+        }
+        cfg.busCheckIntervalMs = busCheckInterval;
 
         uint32_t cyclic = cfg.sdoCyclicMailbox ? 1u : 0u;
         uint32_t opsPerCycle = cfg.sdoMailboxOpsPerCycle;
@@ -1245,16 +1265,20 @@ bool ECAdapter::loadDeviceValidationConfig(std::string &error)
         return false;
     }
 
+    const std::string nicSection = "interface:" + interface_name;
     uint32_t strictSlave = 1;
-    if (ini.has("global", "strict_slave_mode") &&
-        !ini.getUInt("global", "strict_slave_mode", strictSlave, error))
+    const std::string strictSection = ini.has(nicSection, "strict_slave_mode")
+                                          ? nicSection
+                                          : "global";
+    if (ini.has(strictSection, "strict_slave_mode") &&
+        !ini.getUInt(strictSection, "strict_slave_mode", strictSlave, error))
     {
         return false;
     }
 
     if (strictSlave > 1)
     {
-        error = "[global] strict_slave_mode must be 0 or 1";
+        error = "strict_slave_mode in [" + strictSection + "] must be 0 or 1";
         return false;
     }
 
@@ -2488,7 +2512,8 @@ void ECAdapter::supervisorProc()
 {
     bool active = false;
     constexpr int TOPOLOGY_MISMATCH_LIMIT = 10;
-    auto nextTopologyCheck = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    const auto busCheckInterval = std::chrono::milliseconds(cfg.busCheckIntervalMs);
+    auto nextTopologyCheck = std::chrono::steady_clock::now() + busCheckInterval;
 
     while (supervisorRunning.load(std::memory_order_relaxed))
     {
@@ -2552,7 +2577,7 @@ void ECAdapter::supervisorProc()
             errors.clear();
             lastSupervisorError.clear();
             current_state = READY;
-            nextTopologyCheck = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+            nextTopologyCheck = std::chrono::steady_clock::now() + busCheckInterval;
             for (const EcSlaveInfo &info : slaves)
             {
                 const ec_slavet &slave = bus.ctx.slavelist[info.slave];
@@ -2567,10 +2592,24 @@ void ECAdapter::supervisorProc()
                              toHex32(info.esiProductId).c_str(), toHex32(info.esiRevision).c_str());
             }
             startDebug("supervisor: device groups active");
-            std::fprintf(stderr,
-                         "EtherCAT network operational: %zu device group(s) "
-                         "active.\n",
-                         groups.size());
+            for (const auto &group : groups)
+            {
+                const size_t present = group->members.size();
+                size_t expected = present;
+                for (const auto &declared : deviceManifest.groups())
+                {
+                    if (declared.name == group->name)
+                    {
+                        expected = declared.totalSlaves();
+                        break;
+                    }
+                }
+
+                std::fprintf(stderr,
+                             "EtherCAT device group '%s': inventory %s (%zu/%zu slaves)\n",
+                             group->name.c_str(), present == expected ? "complete" : "partial",
+                             present, expected);
+            }
             std::fflush(stderr);
 
             if (listenEnabled.load(std::memory_order_relaxed))
@@ -2594,7 +2633,7 @@ void ECAdapter::supervisorProc()
 
             if (now >= nextTopologyCheck)
             {
-                nextTopologyCheck = now + std::chrono::seconds(1);
+                nextTopologyCheck = now + busCheckInterval;
 
                 int detected = 0;
                 {

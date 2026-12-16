@@ -20,6 +20,9 @@
 #include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #include <QIcon>
 #include <QTimer>
 #include <QTemporaryDir>
@@ -44,6 +47,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QScrollArea>
@@ -194,6 +198,56 @@ class IniDocument
         }
 
         return fallback;
+    }
+
+    QString sectionBody(const QString &section) const
+    {
+        int start = 0;
+        int end = 0;
+        if (!sectionRange(section, start, end))
+        {
+            return {};
+        }
+
+        QStringList body;
+        for (int i = start + 1; i < end; ++i)
+        {
+            const QString line = lines_[i];
+            if (line.trimmed().isEmpty() || line.trimmed().startsWith('#') ||
+                line.trimmed().startsWith(';'))
+            {
+                continue;
+            }
+
+            body << line;
+        }
+
+        return body.join('\n');
+    }
+
+    void setSectionBody(const QString &section, const QString &body)
+    {
+        int start = 0;
+        int end = 0;
+        if (sectionRange(section, start, end))
+        {
+            lines_.remove(start, end - start);
+        }
+
+        if (!lines_.isEmpty() && !lines_.last().trimmed().isEmpty())
+        {
+            lines_.append(QString());
+        }
+
+        lines_.append(QString("[%1]").arg(section));
+        const QStringList entries = body.split('\n');
+        for (const QString &entry : entries)
+        {
+            if (!entry.trimmed().isEmpty())
+            {
+                lines_.append(entry);
+            }
+        }
     }
 
     void setFirstValue(const QString &section, const QString &key, const QString &value)
@@ -759,40 +813,31 @@ class ConfigWindow final : public QMainWindow
         auto *tabs = new QTabWidget(this);
         tabs_ = tabs;
         systemPage_ = new SystemPage(this);
-        systemPage_->saveInterfaces = [this](const QStringList &values)
+        systemPage_->addInterfaceToConfig = [this](const QString &nic)
         {
-            if (gcmPath_.isEmpty())
-            {
-                QMessageBox::warning(this, "No configuration file",
-                                     "Open gcm4dr.ini before saving interfaces.");
-                return false;
-            }
-
-            IniDocument document;
-            QString error;
-            if (!document.load(gcmPath_, error))
-            {
-                QMessageBox::warning(this, "Cannot load configuration", error);
-                return false;
-            }
-
-            document.setFirstValue("global", "interfaces", values.join(", "));
-            if (!document.save(gcmPath_, error))
-            {
-                QMessageBox::warning(this, "Cannot save interfaces", error);
-                return false;
-            }
-
-            gcmDoc_.setFirstValue("global", "interfaces", values.join(", "));
+            QStringList values = interfacesDisplay_->text().split(',', Qt::SkipEmptyParts);
+            for (QString &value : values) value = value.trimmed();
+            if (!values.contains(nic)) values << nic;
             interfacesDisplay_->setText(values.join(", "));
-            return true;
         };
-
-        tabs->addTab(systemPage_, "System");
+        systemPage_->interfaceChanged = [this](const QString &nic)
+        {
+            nicOverrideSection_->setText(nic);
+            loadNicSettings();
+        };
+        auto *system = new QWidget(this);
+        auto *systemLayout = new QVBoxLayout(system);
+        systemLayout->addWidget(systemPage_->serviceStatusGroup());
+        auto *inspection = systemPage_->interfacePanel();
+        inspection->setParent(system);
+        inspection->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+        systemLayout->addWidget(inspection);
+        auto *gcm = buildGcmTab();
+        gcm->setParent(system);
+        systemLayout->addWidget(gcm, 1);
+        tabs->addTab(system, "System");
 #ifdef _WIN32
-        tabs->addTab(buildGcmTab(), "gcm4dr.windows.ini");
-#else
-        tabs->addTab(buildGcmTab(), "gcm4dr.ini");
+        (void)0;
 #endif
         tabs->addTab(buildDevicesTab(), "devices.ini");
         return tabs;
@@ -800,29 +845,23 @@ class ConfigWindow final : public QMainWindow
 
     void buildMenus()
     {
+        menuBar()->setNativeMenuBar(false);
         QMenu *file = menuBar()->addMenu("&File");
-
-        QAction *openGcm = file->addAction("Open gcm4dr.ini...");
-        connect(openGcm, &QAction::triggered, this,
-                [this]
-                {
-                    browseGcm();
-                });
-
-        QAction *saveGcmAction = file->addAction("Save gcm4dr.ini");
-        connect(saveGcmAction, &QAction::triggered, this,
-                [this]
-                {
-                    saveGcm();
-                });
-
-        QAction *saveGcmAsAction = file->addAction("Save gcm4dr.ini as...");
-        connect(saveGcmAsAction, &QAction::triggered, this,
-                [this]
-                {
-                    saveGcmAs();
-                });
-
+        auto *open = file->addAction("&Open...");
+        open->setShortcut(QKeySequence::Open);
+        connect(open, &QAction::triggered, this, [this] {
+            if (tabs_->currentIndex() == 1) browseDevices(); else browseGcm();
+        });
+        auto *save = file->addAction("&Save");
+        save->setShortcut(QKeySequence::Save);
+        connect(save, &QAction::triggered, this, [this] {
+            if (tabs_->currentIndex() == 1) saveDevices(); else saveGcm();
+        });
+        auto *saveAs = file->addAction("Save &As...");
+        saveAs->setShortcut(QKeySequence::SaveAs);
+        connect(saveAs, &QAction::triggered, this, [this] {
+            if (tabs_->currentIndex() == 1) saveDevicesAs(); else saveGcmAs();
+        });
         file->addSeparator();
 
         QAction *openDevices = file->addAction("Open devices.ini...");
@@ -857,10 +896,11 @@ class ConfigWindow final : public QMainWindow
                 {
                     QMessageBox::about(
                         this, "GCM4DR Configuration Editor",
-                        "Edit the master configuration and device inventory files.\n\n"
-                        "The gcm4dr.ini editor preserves existing comments. "
-                        "The devices.ini editor rewrites [device-*] sections from "
-                        "the table model.");
+                        "<h3>GCM4DR Configuration Editor</h3>"
+                        "<p>Copyright &copy; 2025 - 2027 DexRobot, Inc.</p>"
+                        "<p>Edit the GCM service configuration and EtherCAT device inventory.</p>"
+                        "<p><a href=\"https://www.dex-robot.com/\">Official website</a></p>"
+                        "<p><a href=\"https://github.com/DexRobot/gcm4dexrobot\">GitHub source code</a></p>");
                 });
 
     }
@@ -918,7 +958,10 @@ class ConfigWindow final : public QMainWindow
         auto *scroll = new QScrollArea(page);
         scroll->setWidgetResizable(true);
         auto *content = new QWidget(scroll);
-        auto *contentLayout = new QVBoxLayout(content);
+        auto *columns = new QHBoxLayout(content);
+        auto *globalSettings = new QGroupBox("Global settings", content);
+        auto *contentLayout = new QVBoxLayout(globalSettings);
+        columns->addWidget(globalSettings, 1);
 
         auto *global = new QGroupBox("[global]", content);
         auto *globalForm = new QFormLayout(global);
@@ -984,7 +1027,7 @@ class ConfigWindow final : public QMainWindow
 
                     }
 
-                    tabs_->setCurrentIndex(2);
+                    tabs_->setCurrentIndex(1);
                 });
 
         globalForm->addRow("device_config", deviceRow);
@@ -1030,6 +1073,54 @@ class ConfigWindow final : public QMainWindow
         addSpinRow(sdoForm, sdoSpins_, "blocking_timeout_us", 100, 100000, 1200);
         contentLayout->addWidget(sdo);
 
+        auto *overrides = new QGroupBox("Per-NIC settings", content);
+        columns->addWidget(overrides, 1);
+        auto *overrideLayout = new QVBoxLayout(overrides);
+        nicOverrideSection_ = new QLineEdit(overrides);
+        nicOverrideSection_->setPlaceholderText("Exact NIC identifier (for example eth0)");
+        overrideLayout->addWidget(nicOverrideSection_);
+        overrideLayout->addWidget(new QLabel("Unchecked attributes inherit global settings.", overrides));
+        auto *nicForm = new QFormLayout;
+        overrideLayout->addLayout(nicForm);
+        auto addOverride = [this, nicForm, overrides](const QString &key, int minimum, int maximum) {
+            auto *row = new QHBoxLayout;
+            auto *enabled = new QCheckBox("Override", overrides);
+            auto *spin = new QSpinBox(overrides);
+            spin->setRange(minimum, maximum);
+            spin->setEnabled(false);
+            row->addWidget(enabled);
+            row->addWidget(spin, 1);
+            nicForm->addRow(key, row);
+            nicEnabled_[key] = enabled;
+            nicSpins_[key] = spin;
+            connect(enabled, &QCheckBox::toggled, spin, &QWidget::setEnabled);
+        };
+        addOverride("strict_slave_mode", 0, 1);
+        addOverride("bus_check_interval_ms", 100, 60000);
+        addOverride("cyclic_mailbox", 0, 1);
+        for (auto it = ipcSpins_.begin(); it != ipcSpins_.end(); ++it)
+            addOverride(it.key(), it.value()->minimum(), it.value()->maximum());
+        for (auto it = sdoSpins_.begin(); it != sdoSpins_.end(); ++it)
+            addOverride(it.key(), it.value()->minimum(), it.value()->maximum());
+        auto *nicButtons = new QHBoxLayout;
+        auto *apply = new QPushButton("Apply", overrides);
+        auto *reset = new QPushButton("Reset", overrides);
+        nicButtons->addWidget(apply);
+        nicButtons->addWidget(reset);
+        overrideLayout->addStretch();
+        overrideLayout->addLayout(nicButtons);
+        connect(reset, &QPushButton::clicked, this, [this] { loadNicSettings(); });
+        connect(nicOverrideSection_, &QLineEdit::editingFinished, this, [this] { loadNicSettings(); });
+        connect(apply, &QPushButton::clicked, this, [this] {
+            if (nicOverrideSection_->text().trimmed().isEmpty()) return;
+            QStringList entries;
+            for (auto it = nicSpins_.begin(); it != nicSpins_.end(); ++it)
+                if (nicEnabled_[it.key()]->isChecked())
+                    entries << it.key() + " = " + QString::number(it.value()->value());
+            gcmDoc_.setSectionBody("interface:" + nicOverrideSection_->text().trimmed(), entries.join('\n'));
+            saveGcm();
+        });
+
         auto *esi = new QGroupBox("[esi] (reserved, currently ignored)", content);
         auto *esiForm = new QFormLayout(esi);
         auto *esiRow = new QHBoxLayout();
@@ -1071,6 +1162,23 @@ class ConfigWindow final : public QMainWindow
         map.insert(key, spin);
     }
 
+    void loadNicSettings()
+    {
+        const QString section = "interface:" + nicOverrideSection_->text().trimmed();
+        for (auto it = nicSpins_.begin(); it != nicSpins_.end(); ++it)
+        {
+            const QString value = gcmDoc_.value(section, it.key());
+            nicEnabled_[it.key()]->setChecked(!value.isEmpty());
+            int inherited = it.value()->minimum();
+            if (ipcSpins_.contains(it.key())) inherited = ipcSpins_[it.key()]->value();
+            else if (sdoSpins_.contains(it.key())) inherited = sdoSpins_[it.key()]->value();
+            else if (it.key() == "strict_slave_mode") inherited = strictMode_->currentData().toInt();
+            else if (it.key() == "cyclic_mailbox") inherited = cyclicMailbox_->currentData().toInt();
+            else inherited = 1000;
+            it.value()->setValue(value.isEmpty() ? inherited : value.toInt());
+        }
+    }
+
     void loadGcm(const QString &path)
     {
         QString error;
@@ -1090,6 +1198,15 @@ class ConfigWindow final : public QMainWindow
         strictMode_->setCurrentIndex(
             doc.value("global", "strict_slave_mode", "1").toInt() == 0 ? 0 : 1);
         deviceConfig_->setText(doc.value("global", "device_config", defaultDevicesPath));
+        nicOverrideSection_->clear();
+
+        const auto configuredNics = doc.value("global", "interfaces").split(',', Qt::SkipEmptyParts);
+        if (!configuredNics.isEmpty())
+        {
+            const QString nic = configuredNics.front().trimmed();
+            nicOverrideSection_->setText(nic);
+            loadNicSettings();
+        }
 
         for (auto it = ipcSpins_.begin(); it != ipcSpins_.end(); ++it)
         {
@@ -1169,7 +1286,6 @@ class ConfigWindow final : public QMainWindow
         doc.setValue("global", "strict_slave_mode",
                      strictMode_->currentData().toInt() == 0 ? "0" : "1");
         doc.setValue("global", "device_config", deviceConfig_->text());
-
         for (auto it = ipcSpins_.begin(); it != ipcSpins_.end(); ++it)
         {
             doc.setValue("ipc", it.key(), QString::number(it.value()->value()));
@@ -1782,6 +1898,9 @@ class ConfigWindow final : public QMainWindow
     QLineEdit *interfacesDisplay_ = nullptr;
     QComboBox *strictMode_ = nullptr;
     QLineEdit *deviceConfig_ = nullptr;
+    QLineEdit *nicOverrideSection_ = nullptr;
+    QMap<QString, QSpinBox *> nicSpins_;
+    QMap<QString, QCheckBox *> nicEnabled_;
     QMap<QString, QSpinBox *> ipcSpins_;
     QComboBox *cyclicMailbox_ = nullptr;
     QMap<QString, QSpinBox *> sdoSpins_;
@@ -1805,6 +1924,19 @@ class ConfigWindow final : public QMainWindow
 
 int main(int argc, char **argv)
 {
+#ifndef _WIN32
+    bool testLaunch = false;
+    for (int i = 1; i < argc; ++i)
+        if (QString::fromLocal8Bit(argv[i]).contains("test")) testLaunch = true;
+    if (geteuid() != 0 && !testLaunch)
+    {
+        QStringList arguments;
+        arguments << "--preserve-env=DISPLAY,XAUTHORITY,WAYLAND_DISPLAY,XDG_RUNTIME_DIR"
+                  << "--" << QString::fromLocal8Bit(argv[0]);
+        for (int i = 1; i < argc; ++i) arguments << QString::fromLocal8Bit(argv[i]);
+        return QProcess::execute("sudo", arguments);
+    }
+#endif
     QApplication app(argc, argv);
     app.setWindowIcon(QIcon(":/dexrobot/icon.png"));
     app.setApplicationName("GCM4DR Configuration Editor");
@@ -1854,9 +1986,8 @@ int main(int argc, char **argv)
 
         SystemPage page;
         page.setSavedInterfaces("eth0, eth0, eth1");
-        auto *list = page.findChild<QListWidget *>("serviceInterfaces");
         auto *combo = page.findChild<QComboBox *>("systemInterfaces");
-        if (!list || list->count() != 2 || list->isEnabled() || !combo || !combo->isEnabled())
+        if (page.findChild<QListWidget *>("serviceInterfaces") || !combo || !combo->isEnabled())
         {
             return 15;
         }

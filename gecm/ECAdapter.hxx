@@ -187,6 +187,7 @@ class ECAdapter final : public IConnAdapter
     struct Config
     {
         uint16_t cycleUs = 1000;
+        uint32_t busCheckIntervalMs = 1000;
         bool dcSync = true;
 
         // SDO keeps its own thread per device group, but the PDO thread owns

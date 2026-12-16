@@ -4,5 +4,5 @@ Name=GCM Configuration Editor
 Comment=Configure DexRobot EtherCAT interfaces and devices
 Exec=gcm4dr-config-gui
 Icon=dexrobot
-Terminal=false
+Terminal=true
 Categories=Development;Settings;
