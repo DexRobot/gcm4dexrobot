@@ -756,8 +756,8 @@ class ConfigWindow final : public QMainWindow
         setWindowTitle("GCM4DR Configuration Editor");
         resize(1180, 820);
 
-        buildMenus();
         setCentralWidget(buildTabs());
+        buildMenus();
         statusBar()->showMessage("Ready");
 
         loadDefaults();
@@ -846,7 +846,9 @@ class ConfigWindow final : public QMainWindow
     void buildMenus()
     {
         menuBar()->setNativeMenuBar(false);
-        QMenu *file = menuBar()->addMenu("&File");
+        auto *file = new QMenu("&File", menuBar());
+        file->setObjectName("fileMenu");
+        menuBar()->addAction(file->menuAction());
         auto *open = file->addAction("&Open...");
         open->setShortcut(QKeySequence::Open);
         connect(open, &QAction::triggered, this, [this] {
@@ -889,7 +891,9 @@ class ConfigWindow final : public QMainWindow
         QAction *quit = file->addAction("Quit");
         connect(quit, &QAction::triggered, this, &QWidget::close);
 
-        QMenu *help = menuBar()->addMenu("&Help");
+        auto *help = new QMenu("&Help", menuBar());
+        help->setObjectName("helpMenu");
+        menuBar()->addAction(help->menuAction());
         QAction *about = help->addAction("About");
         connect(about, &QAction::triggered, this,
                 [this]
@@ -1283,6 +1287,7 @@ class ConfigWindow final : public QMainWindow
     void storeGcm(const QString &path)
     {
         IniDocument doc = gcmDoc_;
+        doc.setFirstValue("global", "interfaces", interfacesDisplay_->text());
         doc.setValue("global", "strict_slave_mode",
                      strictMode_->currentData().toInt() == 0 ? "0" : "1");
         doc.setValue("global", "device_config", deviceConfig_->text());
@@ -1931,12 +1936,14 @@ int main(int argc, char **argv)
     if (geteuid() != 0 && !testLaunch)
     {
         QStringList arguments;
-        arguments << "--preserve-env=DISPLAY,XAUTHORITY,WAYLAND_DISPLAY,XDG_RUNTIME_DIR"
+        arguments << "--preserve-env=DISPLAY,XAUTHORITY,WAYLAND_DISPLAY"
                   << "--" << QString::fromLocal8Bit(argv[0]);
         for (int i = 1; i < argc; ++i) arguments << QString::fromLocal8Bit(argv[i]);
         return QProcess::execute("sudo", arguments);
     }
 #endif
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
     QApplication app(argc, argv);
     app.setWindowIcon(QIcon(":/dexrobot/icon.png"));
     app.setApplicationName("GCM4DR Configuration Editor");
@@ -1997,6 +2004,22 @@ int main(int argc, char **argv)
 
     ConfigWindow window;
     window.show();
+    if (app.arguments().contains("--menu-test"))
+    {
+        QTimer::singleShot(0, &app, [&] {
+            for (const auto &name : {"fileMenu", "helpMenu"})
+            {
+                auto *menu = window.findChild<QMenu *>(name);
+                if (!menu || menu->actions().isEmpty()) { app.exit(20); return; }
+                menu->popup(window.mapToGlobal(QPoint(20, 40)));
+                app.processEvents();
+                if (!menu->isVisible() || menu->actionGeometry(menu->actions().first()).isEmpty())
+                { app.exit(21); return; }
+                menu->hide();
+            }
+            app.quit();
+        });
+    }
     if (app.arguments().contains("--smoke-test"))
     {
         QTimer::singleShot(250, &app, &QApplication::quit);
