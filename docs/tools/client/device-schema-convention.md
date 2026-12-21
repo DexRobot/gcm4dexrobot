@@ -107,3 +107,59 @@ be opened for repair. Unsaved changes prompt before New/Open/close. No hardware
 connection is made. Live identity and PDO agreement are checked by the console,
 not the standalone editor. Structural validation does not certify the accuracy
 of units, meanings, mode support or vendor-specific metadata.
+
+## PDO secure rules
+
+A slave's context menu offers **Load Schema** and **Secure Rules**. The latter
+opens a tree editor with named reject rules, AND/OR groups, mapped-object
+predicates, inclusive minimum/maximum values, Open, Save, Save As, Explain and
+Apply to Service. The standalone schema editor has the same offline authoring
+action. Saving returns generated `output_limits` trees to its schema; its normal
+schema Save also validates those trees. The offline editor never contacts a bus.
+
+A service rule document adds a canonical `device_key`:
+`0xVVVVVVVV:0xPPPPPPPP:0xRRRRRRRR`. The key must match the connected identity
+and an enabled matching product declaration in devices.ini, including revision.
+Files live in `secure-rules/` beside the effective inventory (default
+`/etc/dexrobot/devices.ini`). Filenames such as `control-board.json` are labels;
+one identity is registered once, and duplicate registrations are errors.
+The console shows the inventory path advertised by the service.
+
+```json
+{
+  "output_limits": [{
+    "id": "thumb-angle-range",
+    "policy": "reject",
+    "rule": {
+      "operator": "AND",
+      "rules": [
+        {"index": "0x7000:0x03", "max": 50},
+        {"index": "0x7000:0x04", "max": 30},
+        {"index": "0x7000:0x05", "min": -20}
+      ]
+    }
+  }]
+}
+```
+
+Rule files include `schema_version: 1`, `byte_order: "little"` and the complete
+`pdo.output` size and typed field list. The service validates the schema against
+actual RxPDO assignments before activation. Bounds are raw integers, unaffected
+by `scale`, and must fit both the field type and JSON's exact integer range.
+Unknown keys in expressions, invalid shapes, ambiguous objects, contradictory or
+unreachable explicit branches and excessive complexity reject the whole document.
+Explain highlights conflicts as disconnected expressions, with an explicit
+rejection message. All named rules are combined with AND.
+
+**Save** persists JSON. **Apply to Service** activates a validated snapshot at a
+PDO-cycle boundary for all matching identities in the connected interface/group,
+without restarting GCM. A failed reload or current-output conflict retains the
+old rules. A rejected output command changes none of its selected slave outputs.
+The console displays asynchronous acceptance/rejection results. Loading an ordinary
+schema for labels does not activate restrictions. Save needs directory write
+permission; Apply reads the service's inventory-relative rule directory.
+
+The [complete design and operational guide](../../pdo-output-limits-expression-design.md)
+documents grammar, validation budgets, failure policy, command-result APIs and
+the shared-memory version-7 upgrade. An illustrative full output-schema rule file
+is [control-board.json](../../../examples/tools/client/secure-rules/control-board.json).

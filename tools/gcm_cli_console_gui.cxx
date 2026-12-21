@@ -15,6 +15,8 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QMenu>
+#include "SecureRulesDialog.hxx"
 #include <QIcon>
 #include <QTimer>
 #include <QCheckBox>
@@ -979,6 +981,7 @@ class CliConsoleWindow final : public QMainWindow
 
     void loadDescriptor(const dexrobot::ipc::SegmentDescriptor &descriptor)
     {
+        inventoryPath_ = QString::fromStdString(descriptor.device_inventory_path());
         const auto &config = descriptor.config();
         inputLength_ = static_cast<quint16>(config.pdo_input_bytes());
         outputLength_ = static_cast<quint16>(config.pdo_output_bytes());
@@ -1045,6 +1048,35 @@ class CliConsoleWindow final : public QMainWindow
                             loadSlaveSchema(slaveNumber, path);
                         }
 
+                    });
+
+            nodeWidget->setContextMenuPolicy(Qt::CustomContextMenu);
+            connect(nodeWidget, &QWidget::customContextMenuRequested, this,
+                    [this, nodeWidget, loadSchema, slave](const QPoint &point)
+                    {
+                        QMenu menu(this);
+                        auto *load = menu.addAction("Load Schema");
+                        auto *secure = menu.addAction("Secure Rules");
+                        auto *selected = menu.exec(nodeWidget->mapToGlobal(point));
+                        if (selected == load)
+                        {
+                            loadSchema->click();
+                        }
+                        else if (selected == secure)
+                        {
+                            const QString key =
+                                QString::fromStdString(DexRobot::PdoOutputLimits::deviceKey(
+                                    slave.vendor, slave.product, slave.revision));
+                            SecureRulesDialog dialog(
+                                key, slaveSchemas_.value(slave.slave), inventoryPath_, slave.slave,
+                                [this]
+                                {
+                                    return client_;
+                                },
+
+                                this);
+                            dialog.exec();
+                        }
                     });
 
             sdoSlaveCombo_->addItem(label, i);
@@ -1709,7 +1741,13 @@ class CliConsoleWindow final : public QMainWindow
         command.output_length = static_cast<uint16_t>(output.size());
         std::memcpy(command.outputs, output.constData(), output.size());
 
-        const grcm_result rc = grcm_client_pdo_write(client_, &command);
+        uint64_t token = 0;
+        const grcm_result rc = grcm_client_pdo_write_tracked(client_, &command, &token);
+        if (rc == GRCM_OK)
+        {
+            watchOutputResult(token);
+        }
+
         if (rc != GRCM_OK)
         {
             statusBar()->showMessage(QString("PDO write failed: %1").arg(resultName(rc)), 5000);
@@ -1717,10 +1755,74 @@ class CliConsoleWindow final : public QMainWindow
         }
 
         populateOutputTable(output);
-        statusBar()->showMessage(QString("Sent %1 PDO output bytes (mask %2).")
-                                     .arg(output.size())
-                                     .arg(hex32(static_cast<quint32>(mask))),
-                                 3000);
+        statusBar()->showMessage(
+            QString("Queued %1 PDO output bytes (mask %2); awaiting service acceptance.")
+                .arg(output.size())
+                .arg(hex32(static_cast<quint32>(mask))),
+            3000);
+    }
+
+    void watchOutputResult(uint64_t token)
+    {
+        auto *timer = new QTimer(this);
+        timer->setInterval(20);
+        const auto connection = client_;
+        auto elapsed = std::make_shared<int>(0);
+        connect(
+            timer, &QTimer::timeout, this,
+            [this, timer, token, connection, elapsed]
+            {
+                grcm_pdo_write_result result{};
+                if (client_ != connection || !client_ ||
+                    grcm_client_pdo_write_result(client_, token, &result) != GRCM_OK)
+                {
+                    timer->stop();
+                    timer->deleteLater();
+                    return;
+                }
+
+                *elapsed += 20;
+                if (!result.status && *elapsed < 5000)
+                {
+                    return;
+                }
+
+                timer->stop();
+                timer->deleteLater();
+                if (result.status == 1)
+                {
+                    statusBar()->showMessage(QString("PDO command %1 accepted (rules version %2).")
+                                                 .arg(token)
+                                                 .arg(result.rules_version),
+                                             5000);
+                }
+                else if (result.status == 2)
+                {
+                    const QString why = result.rule == UINT32_MAX
+                                            ? "invalid/incomplete output image or slave mask"
+                                            : QString("rule %1 failed").arg(result.rule + 1);
+                    QMessageBox::warning(
+                        this, "PDO output rejected",
+                        QString("Command %1 rejected for slave %2: %3. No bytes from this command "
+                                "were applied. Rules version: %4.\nProposed group image: %5")
+                            .arg(token)
+                            .arg(result.slave)
+                            .arg(why)
+                            .arg(result.rules_version)
+                            .arg(QString::fromLatin1(
+                                QByteArray(reinterpret_cast<const char *>(result.outputs),
+                                           int(result.output_length))
+                                    .toHex(' '))));
+                }
+                else
+                {
+                    statusBar()->showMessage("PDO acceptance result expired or timed out; device "
+                                             "acceptance is unconfirmed.",
+                                             10000);
+                }
+            });
+
+        timer->start();
     }
 
     void loadSelectedSlice()
@@ -1815,7 +1917,13 @@ class CliConsoleWindow final : public QMainWindow
         command.output_length = static_cast<uint16_t>(full.size());
         std::memcpy(command.outputs, full.constData(), full.size());
 
-        const grcm_result rc = grcm_client_pdo_write(client_, &command);
+        uint64_t token = 0;
+        const grcm_result rc = grcm_client_pdo_write_tracked(client_, &command, &token);
+        if (rc == GRCM_OK)
+        {
+            watchOutputResult(token);
+        }
+
         if (rc != GRCM_OK)
         {
             statusBar()->showMessage(QString("PDO write failed: %1").arg(resultName(rc)), 5000);
@@ -1823,7 +1931,9 @@ class CliConsoleWindow final : public QMainWindow
         }
 
         statusBar()->showMessage(
-            QString("Sent slave %1 output slice (%2 bytes).").arg(slave.slave).arg(slave.outLength),
+            QString("Queued slave %1 output slice (%2 bytes); awaiting service acceptance.")
+                .arg(slave.slave)
+                .arg(slave.outLength),
             3000);
     }
 
@@ -2578,6 +2688,7 @@ class CliConsoleWindow final : public QMainWindow
     QTableWidget *pdoOutputTable_ = nullptr;
     std::vector<InputMapping> outputRows_;
     QLineEdit *pdoMask_ = nullptr;
+    QString inventoryPath_;
     QMap<int, QJsonObject> slaveSchemas_;
     QListWidget *pdoNodes_ = nullptr;
     QComboBox *pdoSlaveCombo_ = nullptr;

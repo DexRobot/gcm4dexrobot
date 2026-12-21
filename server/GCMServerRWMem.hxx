@@ -216,10 +216,20 @@ public:
     bool readLatestPdo(PdoFrame &out) const;
 
     // ---- Output PDO: clients produce, server consumes -------------------
-    bool pushPdoOutput(const void *outputs, uint16_t length, uint64_t slaveMask);
+    bool pushPdoOutput(const void *outputs, uint16_t length, uint64_t slaveMask,
+                       uint64_t *sequence = nullptr);
     [[nodiscard]] uint64_t pdoOutputSeq() const;
     // Single consumer (the server); advances the shared output tail.
     bool readPdoOutput(PdoOutputFrame &out) const;
+
+    void completePdoOutput(uint64_t sequence, const grcm_pdo_write_result &result);
+    bool pdoOutputResult(uint64_t sequence, grcm_pdo_write_result &result) const;
+    bool requestRulesReload(uint16_t slave, uint64_t &sequence);
+    bool takeRulesReload(uint16_t &slave, uint64_t &sequence);
+    void completeRulesReload(uint64_t sequence, bool ok, const std::string &detail,
+                             uint64_t version);
+    void setRulesVersion(uint64_t version);
+    bool rulesStatus(grcm_secure_rules_status &status) const;
 
     // ---- SDO requests: clients produce, server consumes -----------------
     bool pushSdo(const SdoRequest &request, uint64_t *sequence = nullptr);
@@ -302,6 +312,16 @@ private:
         pthread_mutex_t sdoMutex {};
         uint64_t sdoHead = 0;
         uint64_t sdoTail = 0;
+
+        struct OutputResult
+        {
+            uint64_t sequence = 0, version = 0;
+            uint32_t status = 0, slave = 0, rule = 0, length = 0;
+            uint64_t outputs[GRCM_MAX_PDO_OUTPUT_BYTES / 8]{};
+        } outputResults[256]{};
+
+        pthread_mutex_t rulesMutex{};
+        grcm_secure_rules_status rulesStatus{};
 
         // FoE control. `foeState` and the request slot are guarded by
         // foeMutex; the progress snapshot is published with foeProgressSeq

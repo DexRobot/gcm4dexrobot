@@ -62,7 +62,7 @@ extern "C"
 #define GRCM_REGISTRY_MAGIC 0x47435247u
 #define GRCM_IPC_ABI_VERSION 1u
 /* Increment when the slot/queue layout changes. */
-#define GRCM_IPC_DATA_LAYOUT_VERSION 6u
+#define GRCM_IPC_DATA_LAYOUT_VERSION 7u
 
 #define GRCM_MAX_SLAVES 16u
 #define GRCM_MAX_PDO_INPUT_BYTES 1024u
@@ -284,6 +284,35 @@ extern "C"
     grcm_result grcm_client_pdo_latest(grcm_client_t *client, grcm_pdo_frame *frame);
 
     /* Output PDO: enqueue a command frame (multi-producer, latest wins). */
+    /* Sequence tokens are nonzero. A queued command has not yet been accepted.
+     * status: 0 pending, 1 accepted, 2 rejected, 3 expired/overwritten.
+     * rule is zero-based; UINT32_MAX means malformed command rather than a rule. */
+    typedef struct grcm_pdo_write_result
+    {
+        uint32_t status, slave, rule, reserved;
+        uint64_t rules_version;
+        uint32_t output_length; /* Proposed group image on rejection; zero otherwise. */
+        uint8_t outputs[GRCM_MAX_PDO_OUTPUT_BYTES];
+    } grcm_pdo_write_result;
+
+    /* state: 0 idle, 1 queued, 2 compiling, 3 applied, 4 failed. */
+    typedef struct grcm_secure_rules_status
+    {
+        uint64_t sequence, active_version;
+        uint32_t state, slave;
+        char detail[256];
+    } grcm_secure_rules_status;
+
+    grcm_result grcm_client_pdo_write_tracked(grcm_client_t *client, const grcm_pdo_output *output,
+                                              uint64_t *sequence);
+    grcm_result grcm_client_pdo_write_result(grcm_client_t *client, uint64_t sequence,
+                                             grcm_pdo_write_result *result);
+    /* Reload only the service-owned secure-rules directory; no client path. */
+    grcm_result grcm_client_secure_rules_reload(grcm_client_t *client, uint16_t slave,
+                                                uint64_t *sequence);
+    grcm_result grcm_client_secure_rules_status(grcm_client_t *client,
+                                                grcm_secure_rules_status *status);
+
     grcm_result grcm_client_pdo_write(grcm_client_t *client, const grcm_pdo_output *output);
 
     /*

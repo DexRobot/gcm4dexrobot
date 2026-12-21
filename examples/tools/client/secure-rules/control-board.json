@@ -1,0 +1,671 @@
+{
+  "license": "Apache-2.0",
+  "copyright": "Copyright (C) 2025 - 2027 DexRobot CO., LTD. China",
+  "schema_version": 1,
+  "name": "DexHand021 Pro V1.1 - illustrative secure rules",
+  "byte_order": "little",
+  "identity": {
+    "vendor_id": "0x000012A9",
+    "product_id": "0x00000002",
+    "revision": "0x00000001"
+  },
+  "device_key": "0x000012A9:0x00000002:0x00000001",
+  "pdo": {
+    "output": {
+      "size_bytes": 112,
+      "fields": [
+        {
+          "index": "0x7000",
+          "subindex": 1,
+          "offset_bytes": 0,
+          "bit_length": 16,
+          "field": "Joint0Ang",
+          "type": "int16",
+          "meaning": "关节0目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 2,
+          "offset_bytes": 2,
+          "bit_length": 16,
+          "field": "Joint1Ang",
+          "type": "int16",
+          "meaning": "关节1目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 3,
+          "offset_bytes": 4,
+          "bit_length": 16,
+          "field": "Joint2Ang",
+          "type": "int16",
+          "meaning": "关节2目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 4,
+          "offset_bytes": 6,
+          "bit_length": 16,
+          "field": "Joint3Ang",
+          "type": "int16",
+          "meaning": "关节3目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 5,
+          "offset_bytes": 8,
+          "bit_length": 16,
+          "field": "Joint4Ang",
+          "type": "int16",
+          "meaning": "关节4目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 6,
+          "offset_bytes": 10,
+          "bit_length": 16,
+          "field": "Joint5Ang",
+          "type": "int16",
+          "meaning": "关节5目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 7,
+          "offset_bytes": 12,
+          "bit_length": 16,
+          "field": "Joint6Ang",
+          "type": "int16",
+          "meaning": "关节6目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 8,
+          "offset_bytes": 14,
+          "bit_length": 16,
+          "field": "Joint7Ang",
+          "type": "int16",
+          "meaning": "关节7目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 9,
+          "offset_bytes": 16,
+          "bit_length": 16,
+          "field": "Joint8Ang",
+          "type": "int16",
+          "meaning": "关节8目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 10,
+          "offset_bytes": 18,
+          "bit_length": 16,
+          "field": "Joint9Ang",
+          "type": "int16",
+          "meaning": "关节9目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 11,
+          "offset_bytes": 20,
+          "bit_length": 16,
+          "field": "Joint10Ang",
+          "type": "int16",
+          "meaning": "关节10目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 12,
+          "offset_bytes": 22,
+          "bit_length": 16,
+          "field": "Joint11Ang",
+          "type": "int16",
+          "meaning": "关节11目标角度",
+          "unit": "degree",
+          "scale": 0.01
+        },
+        {
+          "index": "0x7000",
+          "subindex": 13,
+          "offset_bytes": 24,
+          "bit_length": 16,
+          "field": "Motor0Spd",
+          "type": "int16",
+          "meaning": "电机0目标速度 1000 - 25000 rpm",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 14,
+          "offset_bytes": 26,
+          "bit_length": 16,
+          "field": "Motor1Spd",
+          "type": "int16",
+          "meaning": "电机1目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 15,
+          "offset_bytes": 28,
+          "bit_length": 16,
+          "field": "Motor2Spd",
+          "type": "int16",
+          "meaning": "电机2目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 16,
+          "offset_bytes": 30,
+          "bit_length": 16,
+          "field": "Motor3Spd",
+          "type": "int16",
+          "meaning": "电机3目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 17,
+          "offset_bytes": 32,
+          "bit_length": 16,
+          "field": "Motor4Spd",
+          "type": "int16",
+          "meaning": "电机4目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 18,
+          "offset_bytes": 34,
+          "bit_length": 16,
+          "field": "Motor5Spd",
+          "type": "int16",
+          "meaning": "电机5目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 19,
+          "offset_bytes": 36,
+          "bit_length": 16,
+          "field": "Motor6Spd",
+          "type": "int16",
+          "meaning": "电机6目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 20,
+          "offset_bytes": 38,
+          "bit_length": 16,
+          "field": "Motor7Spd",
+          "type": "int16",
+          "meaning": "电机7目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 21,
+          "offset_bytes": 40,
+          "bit_length": 16,
+          "field": "Motor8Spd",
+          "type": "int16",
+          "meaning": "电机8目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 22,
+          "offset_bytes": 42,
+          "bit_length": 16,
+          "field": "Motor9Spd",
+          "type": "int16",
+          "meaning": "电机9目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 23,
+          "offset_bytes": 44,
+          "bit_length": 16,
+          "field": "Motor10Spd",
+          "type": "int16",
+          "meaning": "电机10目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 24,
+          "offset_bytes": 46,
+          "bit_length": 16,
+          "field": "Motor11Spd",
+          "type": "int16",
+          "meaning": "电机11目标速度",
+          "unit": "rpm"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 25,
+          "offset_bytes": 48,
+          "bit_length": 8,
+          "field": "Motor0Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 26,
+          "offset_bytes": 49,
+          "bit_length": 8,
+          "field": "Motor1Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 27,
+          "offset_bytes": 50,
+          "bit_length": 8,
+          "field": "Motor2Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 28,
+          "offset_bytes": 51,
+          "bit_length": 8,
+          "field": "Motor3Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 29,
+          "offset_bytes": 52,
+          "bit_length": 8,
+          "field": "Motor4Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 30,
+          "offset_bytes": 53,
+          "bit_length": 8,
+          "field": "Motor5Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 31,
+          "offset_bytes": 54,
+          "bit_length": 8,
+          "field": "Motor6Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 32,
+          "offset_bytes": 55,
+          "bit_length": 8,
+          "field": "Motor7Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 33,
+          "offset_bytes": 56,
+          "bit_length": 8,
+          "field": "Motor8Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 34,
+          "offset_bytes": 57,
+          "bit_length": 8,
+          "field": "Motor9Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 35,
+          "offset_bytes": 58,
+          "bit_length": 8,
+          "field": "Motor10Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7000",
+          "subindex": 36,
+          "offset_bytes": 59,
+          "bit_length": 8,
+          "field": "Motor11Cur",
+          "type": "int8",
+          "meaning": "目标电流 / MIT偏置电流，mA；V1.1为有符号INT8",
+          "unit": "mA"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 1,
+          "offset_bytes": 60,
+          "bit_length": 8,
+          "field": "Mode",
+          "type": "uint8",
+          "meaning": "设置命令",
+          "enum": {
+            "4": "角度模式（速度无效）",
+            "6": "三环模式",
+            "7": "MIT模式（需兼容固件；Kd当前不可用）"
+          }
+        },
+        {
+          "index": "0x7010",
+          "subindex": 2,
+          "offset_bytes": 61,
+          "bit_length": 8,
+          "field": "Enable0",
+          "type": "uint8",
+          "meaning": "电机0–7使能，依次对应bit7–0"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 3,
+          "offset_bytes": 62,
+          "bit_length": 8,
+          "field": "Enable1",
+          "type": "uint8",
+          "meaning": "电机8–11使能，依次对应bit7–4"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 4,
+          "offset_bytes": 63,
+          "bit_length": 8,
+          "field": "Setting",
+          "type": "uint8",
+          "meaning": "bit2:附带清错；其他位无效"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 5,
+          "offset_bytes": 64,
+          "bit_length": 16,
+          "field": "Motor0Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 6,
+          "offset_bytes": 66,
+          "bit_length": 16,
+          "field": "Motor1Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 7,
+          "offset_bytes": 68,
+          "bit_length": 16,
+          "field": "Motor2Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 8,
+          "offset_bytes": 70,
+          "bit_length": 16,
+          "field": "Motor3Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 9,
+          "offset_bytes": 72,
+          "bit_length": 16,
+          "field": "Motor4Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 10,
+          "offset_bytes": 74,
+          "bit_length": 16,
+          "field": "Motor5Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 11,
+          "offset_bytes": 76,
+          "bit_length": 16,
+          "field": "Motor6Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 12,
+          "offset_bytes": 78,
+          "bit_length": 16,
+          "field": "Motor7Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 13,
+          "offset_bytes": 80,
+          "bit_length": 16,
+          "field": "Motor8Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 14,
+          "offset_bytes": 82,
+          "bit_length": 16,
+          "field": "Motor9Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 15,
+          "offset_bytes": 84,
+          "bit_length": 16,
+          "field": "Motor10Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 16,
+          "offset_bytes": 86,
+          "bit_length": 16,
+          "field": "Motor11Kp",
+          "type": "int16",
+          "meaning": "MIT Kp增益，标称±5；文档368≈0.05与线性标度有歧义"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 17,
+          "offset_bytes": 88,
+          "bit_length": 16,
+          "field": "Motor0Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 18,
+          "offset_bytes": 90,
+          "bit_length": 16,
+          "field": "Motor1Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 19,
+          "offset_bytes": 92,
+          "bit_length": 16,
+          "field": "Motor2Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 20,
+          "offset_bytes": 94,
+          "bit_length": 16,
+          "field": "Motor3Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 21,
+          "offset_bytes": 96,
+          "bit_length": 16,
+          "field": "Motor4Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 22,
+          "offset_bytes": 98,
+          "bit_length": 16,
+          "field": "Motor5Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 23,
+          "offset_bytes": 100,
+          "bit_length": 16,
+          "field": "Motor6Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 24,
+          "offset_bytes": 102,
+          "bit_length": 16,
+          "field": "Motor7Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 25,
+          "offset_bytes": 104,
+          "bit_length": 16,
+          "field": "Motor8Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 26,
+          "offset_bytes": 106,
+          "bit_length": 16,
+          "field": "Motor9Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 27,
+          "offset_bytes": 108,
+          "bit_length": 16,
+          "field": "Motor10Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        },
+        {
+          "index": "0x7010",
+          "subindex": 28,
+          "offset_bytes": 110,
+          "bit_length": 16,
+          "field": "Motor11Kd",
+          "type": "int16",
+          "meaning": "MIT Kd增益，文档说明当前不可使用"
+        }
+      ]
+    }
+  },
+  "output_limits": [
+    {
+      "id": "thumb-angle-example",
+      "policy": "reject",
+      "rule": {
+        "operator": "AND",
+        "rules": [
+          {
+            "index": "0x7000:0x03",
+            "min": -50,
+            "max": 50
+          },
+          {
+            "index": "0x7000:0x04",
+            "min": -50,
+            "max": 50
+          }
+        ]
+      }
+    }
+  ],
+  "notes": "Illustrative raw-integer limits only. Confirm identity, firmware RxPDO map, units and permitted ranges before deployment. Not installed automatically."
+}

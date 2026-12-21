@@ -37,12 +37,14 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <set>
 #include <thread>
 #include <vector>
 
 #include "typedefs.hxx"
 #include "ectypes.hxx"
 #include "DeviceManifest.hxx"
+#include "PdoOutputLimits.hxx"
 #include "GrcmIpcConfig.hxx"
 #include "GrcmRegistry.hxx"
 #include "grcm_ipc.h"
@@ -59,6 +61,8 @@ namespace DexRobot::EC
 
 class ECAdapter final : public IConnAdapter
 {
+    friend class SecureRulesServiceTest;
+
   public:
     using PTR = std::shared_ptr<ECAdapter>;
 
@@ -69,6 +73,9 @@ class ECAdapter final : public IConnAdapter
         uint16_t slave = 0;        // global SOEM slave index
         uint16_t inputOffset = 0;  // offset into the group's input image
         uint16_t outputOffset = 0; // offset into the group's output image
+        std::vector<PdoOutputLimits::Field> outputMap;
+        PdoOutputLimits limits;
+        bool hasRules = false;
     };
 
     // Runtime resources of one active product-wise device group (for example
@@ -93,6 +100,7 @@ class ECAdapter final : public IConnAdapter
         std::thread sdoThread;
         std::atomic<bool> sdoRunning{false};
         bool publishWarned{false};
+        uint64_t rulesVersion = 1;
     };
 
     enum class ScanResult
@@ -131,6 +139,8 @@ class ECAdapter final : public IConnAdapter
                            std::string remedy);
     void waitSupervisor();
 
+    bool prepareSecureRules(GroupRuntime &group, std::string &error);
+    void reloadSecureRules(GroupRuntime &group, uint16_t slave, uint64_t sequence);
     void applyPdoOutputs(GroupRuntime &group);
     void publishGroupPdo(GroupRuntime &group, int wkc, int64_t timestampUs);
     void sdoProc(GroupRuntime &group);
@@ -278,6 +288,9 @@ class ECAdapter final : public IConnAdapter
 
     // devices.ini is the sole identity/completeness declaration source.
     DeviceManifest deviceManifest;
+    std::string deviceInventoryPath;
+    std::mutex securedKeysMutex_;
+    std::set<std::string> securedDeviceKeys_; // Retained across power-cycle rescans.
     bool deviceManifestAvailable{false};
 
     // Result of deviceValidation(), consumed by the supervisor.

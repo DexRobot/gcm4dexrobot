@@ -159,8 +159,8 @@ public final class GcmClient {
                 api.grcm_client_free(data.getValue());
             }
 
-            if(descriptor.getAbiVersion()!=1 || descriptor.getDataLayoutVersion()!=6)
-                throw new IllegalStateException("Requires ABI 1 / data layout 6");
+            if(descriptor.getAbiVersion()!=1 || descriptor.getDataLayoutVersion()!=7)
+                throw new IllegalStateException("Requires ABI 1 / data layout 7");
             System.out.println(descriptor);
             SlaveLayout selected=null;
             for(SlaveLayout entry:descriptor.getSlavesList()) if(entry.getSlave()==slave) selected=entry;

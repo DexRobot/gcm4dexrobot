@@ -11,6 +11,7 @@
  **/
 
 #include "ECAdapter.hxx"
+#include "SecureRulesStore.hxx"
 #include "GCMServerRWMem.hxx"
 #include "IniConfig.hxx"
 #include "InterfaceIdentity.hxx"
@@ -204,7 +205,9 @@ const DeviceSlaveSpec *findManifestSpec(const DeviceManifest &manifest, const Ec
                 {
                     return &spec;
                 }
+
             }
+
         }
 
         if (!strict)
@@ -222,8 +225,11 @@ const DeviceSlaveSpec *findManifestSpec(const DeviceManifest &manifest, const Ec
                     {
                         return &spec;
                     }
+
                 }
+
             }
+
         }
 
         return nullptr;
@@ -482,16 +488,22 @@ bool ECAdapter::loadIpcConfig(std::string &error)
         if (ini.has(nicSection, "bus_check_interval_ms"))
         {
             if (!ini.getUInt(nicSection, "bus_check_interval_ms", busCheckInterval, error))
+            {
                 return false;
+            }
         }
         else if (ini.has("global", "bus_check_interval_ms") &&
                  !ini.getUInt("global", "bus_check_interval_ms", busCheckInterval, error))
+        {
             return false;
+        }
+
         if (busCheckInterval < 100 || busCheckInterval > 60000)
         {
             error = "bus_check_interval_ms must be between 100 and 60000";
             return false;
         }
+
         cfg.busCheckIntervalMs = busCheckInterval;
 
         uint32_t cyclic = cfg.sdoCyclicMailbox ? 1u : 0u;
@@ -732,6 +744,11 @@ bool ECAdapter::buildGroups(std::string &error)
 
 bool ECAdapter::createGroupIpc(GroupRuntime &group, std::string &error)
 {
+    if (!prepareSecureRules(group, error))
+    {
+        return false;
+    }
+
     GCMServerRWMemConfig config = ipcConfig;
     config.maxSlaves = static_cast<uint32_t>(group.members.size());
     config.pdoInputBytes = std::max<uint32_t>(1, group.inputBytes);
@@ -754,6 +771,7 @@ bool ECAdapter::createGroupIpc(GroupRuntime &group, std::string &error)
         return false;
     }
 
+    group.rwMem->setRulesVersion(group.rulesVersion);
     std::vector<GCMServerRWMem::SlaveLayout> layout;
     layout.reserve(group.members.size());
 
@@ -791,6 +809,7 @@ bool ECAdapter::createGroupIpc(GroupRuntime &group, std::string &error)
     descriptor.set_segment_size(description.segmentSize);
     descriptor.set_group_name(group.name);
     descriptor.set_interface_name(interface_name);
+    descriptor.set_device_inventory_path(deviceInventoryPath);
     descriptor.set_foe_supported(description.foeSupported);
     descriptor.set_foe_max_image_bytes(description.foeMaxImageBytes);
 
@@ -1159,7 +1178,14 @@ bool ECAdapter::liveUpdateGroups(std::string &error)
         if (identical && old.rwMem != nullptr)
         {
             // The segment, descriptor and client cursors stay valid.
+            if (!prepareSecureRules(fresh, error))
+            {
+                return false;
+            }
+
+            fresh.rulesVersion = old.rulesVersion + 1;
             fresh.rwMem = std::move(old.rwMem);
+            fresh.rwMem->setRulesVersion(fresh.rulesVersion);
             fresh.inputImage = std::move(old.inputImage);
             fresh.outputImage = std::move(old.outputImage);
             fresh.publishWarned = old.publishWarned;
@@ -1267,9 +1293,8 @@ bool ECAdapter::loadDeviceValidationConfig(std::string &error)
 
     const std::string nicSection = "interface:" + interface_name;
     uint32_t strictSlave = 1;
-    const std::string strictSection = ini.has(nicSection, "strict_slave_mode")
-                                          ? nicSection
-                                          : "global";
+    const std::string strictSection =
+        ini.has(nicSection, "strict_slave_mode") ? nicSection : "global";
     if (ini.has(strictSection, "strict_slave_mode") &&
         !ini.getUInt(strictSection, "strict_slave_mode", strictSlave, error))
     {
@@ -1295,6 +1320,7 @@ bool ECAdapter::loadDeviceValidationConfig(std::string &error)
         return false;
     }
 
+    deviceInventoryPath = std::filesystem::absolute(manifestPath).string();
     if (manifestPath.empty())
     {
         // ESI XML loading is disabled: without the manifest, strict identity
@@ -1353,6 +1379,7 @@ bool ECAdapter::loadDeviceValidationConfig(std::string &error)
         return true;
     }
 
+    deviceInventoryPath = std::filesystem::absolute(manifestPath).string();
     deviceManifestAvailable = true;
 
     size_t enabledGroups = 0;
@@ -1418,46 +1445,321 @@ void ECAdapter::serviceSdoMailbox(const std::chrono::steady_clock::time_point cy
     }
 }
 
+bool ECAdapter::prepareSecureRules(GroupRuntime &group, std::string &error)
+{
+    std::lock_guard<std::mutex> keysLock(securedKeysMutex_);
+    for (auto &member : group.members)
+    {
+        auto &sl = bus.ctx.slavelist[member.slave];
+        member.outputMap.clear();
+        // Read the actual SM2 assignments and PDO entries while cyclic IO is stopped.
+        auto read = [&](uint16_t index, uint8_t sub, void *out, int bytes)
+        {
+            int size = bytes;
+            return ecx_SDOread(&bus.ctx, member.slave, index, sub, FALSE, &size, out,
+                               EC_TIMEOUTRXM) > 0 &&
+                   size == bytes;
+        };
+
+        uint8_t assigned = 0;
+        bool mapOk = read(0x1c12, 0, &assigned, 1);
+        size_t bits = 0;
+        for (unsigned i = 1; mapOk && i <= assigned; ++i)
+        {
+            uint16_t pdo = 0;
+            uint8_t count = 0;
+            mapOk = read(0x1c12, static_cast<uint8_t>(i), &pdo, 2);
+            pdo = etohs(pdo);
+            if (mapOk)
+            {
+                mapOk = read(pdo, 0, &count, 1);
+            }
+
+            for (unsigned j = 1; mapOk && j <= count; ++j)
+            {
+                uint32_t entry = 0;
+                mapOk = read(pdo, static_cast<uint8_t>(j), &entry, 4);
+                entry = etohl(entry);
+                const unsigned width = entry & 255;
+                const unsigned index = entry >> 16;
+                if (!mapOk || bits % 8 || width % 8 || !width || !index)
+                {
+                    mapOk = false;
+                    break;
+                }
+
+                char address[7];
+                std::snprintf(address, sizeof(address), "0x%04x", index);
+                member.outputMap.push_back(
+                    {address, static_cast<uint8_t>((entry >> 8) & 255), bits / 8, width, false});
+                bits += width;
+                if (bits > static_cast<size_t>(sl.Obytes) * 8)
+                {
+                    mapOk = false;
+                    break;
+                }
+            }
+        }
+
+        if (!mapOk || bits != static_cast<size_t>(sl.Obytes) * 8)
+        {
+            member.outputMap.clear();
+        }
+
+        const std::string key = PdoOutputLimits::deviceKey(sl.eep_man, sl.eep_id, sl.eep_rev);
+        bool declared = false;
+        for (const auto &g : deviceManifest.groups())
+        {
+            if (g.enabled && g.name == group.name)
+            {
+                for (const auto &spec : g.slaves)
+                {
+                    declared |= spec.vendorId == sl.eep_man && spec.productId == sl.eep_id &&
+                                spec.revision == sl.eep_rev;
+                }
+            }
+        }
+
+        if (!loadSecureRules(
+                std::filesystem::path(deviceInventoryPath).parent_path() / "secure-rules", key,
+                member.outputMap, sl.Obytes, declared, member.limits, member.hasRules, error))
+        {
+            return false;
+        }
+
+        if (!member.hasRules && securedDeviceKeys_.count(key))
+        {
+            error = "Previously secured identity has no rule file on reconnect: " + key;
+            return false;
+        }
+
+        if (member.hasRules)
+        {
+            securedDeviceKeys_.insert(key);
+        }
+
+        if (member.hasRules && (!sl.outputs || !member.limits.accepts(sl.outputs, sl.Obytes)))
+        {
+            error = "Current outputs violate secure rules for " + key;
+            return false;
+        }
+    }
+
+    return true;
+}
+
+void ECAdapter::reloadSecureRules(GroupRuntime &group, uint16_t slave, uint64_t sequence)
+{
+    const auto requested = std::find_if(group.members.begin(), group.members.end(),
+                                        [slave](const GroupSlave &m)
+                                        {
+                                            return m.slave == slave;
+                                        });
+
+    std::string error;
+    bool ok = requested != group.members.end();
+    if (!ok)
+    {
+        error = "Slave does not belong to this group";
+    }
+
+    struct Replacement
+    {
+        GroupSlave *member;
+        PdoOutputLimits limits;
+    };
+
+    std::vector<Replacement> replacements;
+    if (ok)
+    {
+        const auto &target = bus.ctx.slavelist[slave];
+        const auto key = PdoOutputLimits::deviceKey(target.eep_man, target.eep_id, target.eep_rev);
+        bool declared = false;
+        for (const auto &g : deviceManifest.groups())
+        {
+            if (g.enabled && g.name == group.name)
+            {
+                for (const auto &spec : g.slaves)
+                {
+                    declared |= spec.vendorId == target.eep_man &&
+                                spec.productId == target.eep_id && spec.revision == target.eep_rev;
+                }
+            }
+        }
+
+        google::protobuf::Struct snapshot;
+        PdoOutputLimits first;
+        bool found = false;
+        ok = loadSecureRules(
+            std::filesystem::path(deviceInventoryPath).parent_path() / "secure-rules", key,
+            requested->outputMap, target.Obytes, declared, first, found, error, &snapshot);
+        if (ok && !found)
+        {
+            ok = false;
+            error =
+                "No matching rule file; use an explicit empty output_limits array to disable rules";
+        }
+
+        // All matching slaves use one immutable file snapshot, even if a file changes
+        // while this request is being prepared.
+        if (ok)
+        {
+            for (auto &member : group.members)
+            {
+                const auto &sl = bus.ctx.slavelist[member.slave];
+                if (PdoOutputLimits::deviceKey(sl.eep_man, sl.eep_id, sl.eep_rev) != key)
+                {
+                    continue;
+                }
+
+                Replacement candidate{&member, {}};
+                if (member.slave == slave)
+                {
+                    candidate.limits = std::move(first);
+                }
+                else
+                {
+                    std::vector<PdoOutputLimits::Field> typed;
+                    ok = PdoOutputLimits::schemaFields(snapshot, member.outputMap, sl.Obytes, typed,
+                                                       error) &&
+                         candidate.limits.compile(snapshot, typed, error);
+                }
+
+                if (!ok)
+                {
+                    break;
+                }
+
+                replacements.push_back(std::move(candidate));
+            }
+        }
+
+        if (ok)
+        {
+            // PDO owns this mutex for the whole cycle. Check every current image and
+            // swap between cycles. Old programs are destroyed on this mailbox worker.
+            {
+                std::lock_guard<BusMutex> lock(bus.mtx);
+                for (const auto &replacement : replacements)
+                {
+                    const auto &sl = bus.ctx.slavelist[replacement.member->slave];
+                    if (!sl.outputs || !replacement.limits.accepts(sl.outputs, sl.Obytes))
+                    {
+                        ok = false;
+                        break;
+                    }
+                }
+
+                if (ok)
+                {
+                    for (auto &replacement : replacements)
+                    {
+                        std::swap(replacement.member->limits, replacement.limits);
+                        replacement.member->hasRules = true;
+                    }
+
+                    ++group.rulesVersion;
+                }
+            }
+
+            if (!ok)
+            {
+                error = "Current output violates replacement rules; all active rules retained";
+            }
+        }
+    }
+
+    const std::string detail = ok ? "Rules activated at cycle boundary for " +
+                                        std::to_string(replacements.size()) +
+                                        " matching slave(s) in this interface/group"
+                                  : error;
+    if (ok)
+    {
+        const auto &sl = bus.ctx.slavelist[slave];
+        std::lock_guard<std::mutex> lock(securedKeysMutex_);
+        securedDeviceKeys_.insert(PdoOutputLimits::deviceKey(sl.eep_man, sl.eep_id, sl.eep_rev));
+    }
+
+    group.rwMem->completeRulesReload(sequence, ok, detail, group.rulesVersion);
+    startDebug(std::string("Secure rules ") + (ok ? "applied: " : "reload rejected: ") + detail);
+}
+
 void ECAdapter::applyPdoOutputs(GroupRuntime &group)
 {
-    GCMServerRWMem *rw = group.rwMem.get();
-    if (rw == nullptr || !rw->isOpen())
+    auto *rw = group.rwMem.get();
+    if (!rw || !rw->isOpen())
     {
         return;
     }
 
     GCMServerRWMem::PdoOutputFrame frame;
-
-    // Bound the work per group and cycle so a burst of client commands cannot
-    // starve the PDO exchange.
     for (int applied = 0; applied < 64 && rw->readPdoOutput(frame); ++applied)
     {
-        if (frame.outputLength == 0)
+        grcm_pdo_write_result result{1, 0, UINT32_MAX, 0, group.rulesVersion};
+        bool selected = false;
+        uint64_t knownMask = 0;
+        for (const auto &member : group.members)
         {
-            continue;
+            if (member.slave <= 64)
+            {
+                knownMask |= uint64_t{1} << (member.slave - 1);
+            }
+
+            if (frame.slaveMask &&
+                (member.slave > 64 || !(frame.slaveMask & (uint64_t{1} << (member.slave - 1)))))
+            {
+                continue;
+            }
+
+            const auto &sl = bus.ctx.slavelist[member.slave];
+            if (!sl.Obytes)
+            {
+                continue;
+            }
+
+            selected = true;
+            if (!sl.outputs ||
+                static_cast<size_t>(member.outputOffset) + sl.Obytes > frame.outputLength ||
+                !member.limits.accepts(frame.outputs + member.outputOffset, sl.Obytes,
+                                       &result.rule))
+            {
+                result.status = 2;
+                result.slave = member.slave;
+                break;
+            }
         }
 
-        for (const GroupSlave &member : group.members)
+        if (!selected || (frame.slaveMask & ~knownMask))
         {
-            if (frame.slaveMask != 0 && member.slave <= 64 &&
-                (frame.slaveMask & (uint64_t{1} << (member.slave - 1))) == 0)
-            {
-                continue;
-            }
-
-            ec_slavet &sl = bus.ctx.slavelist[member.slave];
-            if (sl.outputs == nullptr || sl.Obytes == 0)
-            {
-                continue;
-            }
-
-            if (static_cast<uint32_t>(member.outputOffset) + sl.Obytes > frame.outputLength)
-            {
-                continue;
-            }
-
-            std::memcpy(sl.outputs, frame.outputs + member.outputOffset, sl.Obytes);
+            result.status = 2;
         }
+
+        if (result.status == 1)
+        {
+            for (const auto &member : group.members)
+            {
+                if (frame.slaveMask &&
+                    (member.slave > 64 || !(frame.slaveMask & (uint64_t{1} << (member.slave - 1)))))
+                {
+                    continue;
+                }
+
+                const auto &sl = bus.ctx.slavelist[member.slave];
+                if (sl.outputs && sl.Obytes)
+                {
+                    std::memcpy(sl.outputs, frame.outputs + member.outputOffset, sl.Obytes);
+                }
+            }
+        }
+
+        if (result.status == 2)
+        {
+            result.output_length =
+                std::min<uint16_t>(frame.outputLength, GRCM_MAX_PDO_OUTPUT_BYTES);
+            std::memcpy(result.outputs, frame.outputs, result.output_length);
+        }
+
+        rw->completePdoOutput(frame.sequence + 1, result);
     }
 }
 
@@ -1546,6 +1848,14 @@ void ECAdapter::sdoProc(GroupRuntime &group)
         GCMServerRWMem *rw = group.rwMem.get();
         if (rw != nullptr && rw->isOpen())
         {
+            uint16_t rulesSlave = 0;
+            uint64_t rulesSequence = 0;
+            if (rw->takeRulesReload(rulesSlave, rulesSequence))
+            {
+                reloadSecureRules(group, rulesSlave, rulesSequence);
+                continue;
+            }
+
             // FoE first: it can run for seconds and is serialized globally.
             GCMServerRWMem::FoeRequest foeRequest;
             uint64_t foeSequence = 0;
@@ -1582,7 +1892,10 @@ void ECAdapter::sdoProc(GroupRuntime &group)
                     slave = &bus.ctx.slavelist[request.slave];
                 }
 
-                if (slave == nullptr || request.dataLength > GCMServerRWMem::MAX_SDO_DATA_BYTES ||
+                if (slave == nullptr ||
+                    (!request.read && ((request.index >= 0x1600 && request.index <= 0x17ff) ||
+                                       request.index == 0x1c12)) ||
+                    request.dataLength > GCMServerRWMem::MAX_SDO_DATA_BYTES ||
                     slave->mbx_l < EC_MBX_MINSIZE)
                 {
                     native = -EINVAL;
@@ -2591,6 +2904,7 @@ void ECAdapter::supervisorProc()
                              info.deviceType.c_str(), toHex32(info.esiVendorId).c_str(),
                              toHex32(info.esiProductId).c_str(), toHex32(info.esiRevision).c_str());
             }
+
             startDebug("supervisor: device groups active");
             for (const auto &group : groups)
             {
@@ -2605,11 +2919,11 @@ void ECAdapter::supervisorProc()
                     }
                 }
 
-                std::fprintf(stderr,
-                             "EtherCAT device group '%s': inventory %s (%zu/%zu slaves)\n",
+                std::fprintf(stderr, "EtherCAT device group '%s': inventory %s (%zu/%zu slaves)\n",
                              group->name.c_str(), present == expected ? "complete" : "partial",
                              present, expected);
             }
+
             std::fflush(stderr);
 
             if (listenEnabled.load(std::memory_order_relaxed))

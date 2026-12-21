@@ -1,6 +1,6 @@
 # GRCM IPC Public ABI
 
-**Version:** ABI 1, data layout 6
+**Version:** ABI 1, data layout 7
 **Audience:** third-party client applications (C, C++, Python, Java, …)
 
 This document defines the language-neutral contract for the shared-memory IPC
@@ -72,7 +72,7 @@ The data segment starts with the public prefix (section 2). Validate:
 - `prefix.magic == 0x4D435247` (bytes `G`,`R`,`C`,`M`, little-endian),
 - `prefix.abi_version == 1`,
 - `prefix.prefix_size == 32`,
-- `prefix.data_layout_version == 6`.
+- `prefix.data_layout_version == 7`.
 
 A read-only attach (`SHM_RDONLY`) is valid for clients that only read PDO
 inputs and SDO responses; clients that write PDO outputs or SDO requests need a
@@ -92,7 +92,7 @@ All fields are little-endian. The struct is 32 bytes with natural alignment.
 | 8 | 8 | `segment_size` | requested segment size |
 | 16 | 4 | `descriptor_offset` | `32` |
 | 20 | 4 | `descriptor_length` | serialized descriptor length |
-| 24 | 4 | `data_layout_version` | `6` |
+| 24 | 4 | `data_layout_version` | `7` |
 | 28 | 4 | `reserved` | `0` |
 
 The C definition is in `grcm_ipc.h` (`grcm_shm_prefix`).
@@ -194,7 +194,7 @@ There are four rings:
 | SDO responses | server | any number of clients | 10 000 |
 
 Ring offsets and strides come from the descriptor. The slot field offsets below
-are retained in data layout version 6. Always use descriptor offsets and strides;
+are retained in data layout version 7. Always use descriptor offsets and strides;
 the public C ABI transfer structs are not identical to all on-segment slots.
 The protobuf descriptor does not replace native synchronization requirements.
 
@@ -289,7 +289,7 @@ Rules:
   `grcm_client_foe_wait()` for the terminal state.
 
 The segment's `SegmentDescriptor` advertises `foe_supported` and
-`foe_max_image_bytes`; the segment data layout version for this ABI is 6.
+`foe_max_image_bytes`; the segment data layout version for this ABI is 7.
 
 ---
 
@@ -541,3 +541,35 @@ The GUI's [JSON device schema](tools/client/device-schema-convention.md) is a
 separate semantic description for one slave. It labels PDO objects and describes
 SDO entries; it neither changes this ABI nor remaps the slave. Group offsets
 remain descriptor-driven, and active CoE mappings determine PDO field placement.
+
+
+## PDO secure rules and command completion (layout 7)
+
+The service descriptor now includes `device_inventory_path` (field 21), the
+absolute effective devices.ini path. Secure rule JSON files live in its sibling
+`secure-rules/` directory. The default inventory remains `/etc/dexrobot/devices.ini`.
+
+Use `grcm_client_pdo_write_tracked()` to obtain a nonzero command token and
+`grcm_client_pdo_write_result()` to query completion. `status` is 0 pending,
+1 accepted, 2 rejected or 3 expired. A rejection includes `slave`, zero-based
+`rule` (UINT32_MAX for an invalid image/mask), `rules_version`, and a snapshot of
+the proposed group bytes (`output_length`, `outputs`). There are 256 result slots.
+An overwritten command or expired completion is never reported as accepted.
+The original `grcm_client_pdo_write()` reports enqueue status only.
+
+`grcm_client_secure_rules_reload(client, slave, &sequence)` requests an explicit
+reload for that identity within the attached interface/product group. Use
+`grcm_client_secure_rules_status()` to read sequence, active_version, slave,
+detail and state: 0 idle, 1 queued, 2 compiling, 3 applied, 4 failed. Only one
+request can be queued/running per group. Status persists until the next request.
+Failed reloads leave the active version and all active rules unchanged.
+
+These control/result records use library-managed synchronization in the private
+header. Use the public library APIs rather than reconstructing their offsets.
+PDO ring slot layouts are unchanged; the larger header changes ring offsets,
+which must still come from SegmentDescriptor. Version-6 clients must update the
+library; deploy service, client library and GUIs together and restart once to
+create version-7 segments. Rule changes after that use live Apply.
+
+See [PDO secure-rules design](pdo-output-limits-expression-design.md) for complete
+expression semantics and failure behavior.

@@ -406,7 +406,9 @@ if((UNIX OR WIN32) AND GCM4DR_BUILD_GUI_TOOLS)
     endif()
 
     if(GCM4DR_QT_WIDGETS)
-        add_executable(GCMSchemaJsonEditor tools/gcm_schema_json_editor.cxx)
+        add_executable(GCMSchemaJsonEditor tools/gcm_schema_json_editor.cxx utils/PdoOutputLimits.cxx)
+        target_include_directories(GCMSchemaJsonEditor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/utils" "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        target_link_libraries(GCMSchemaJsonEditor PRIVATE gcm_ipc_proto grcm_ipc_client)
         target_link_libraries(GCMSchemaJsonEditor PRIVATE ${GCM4DR_QT_WIDGETS})
         set_target_properties(GCMSchemaJsonEditor PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}")
         if(NOT WIN32)
@@ -414,13 +416,21 @@ if((UNIX OR WIN32) AND GCM4DR_BUILD_GUI_TOOLS)
                 DESTINATION "${GRCM_INSTALL_BINDIR}" RENAME gcm-schema-json-editor)
         endif()
 
+        add_executable(SecureRulesGuiTest tests/SecureRulesGuiTest.cxx utils/PdoOutputLimits.cxx)
+        target_include_directories(SecureRulesGuiTest PRIVATE tools utils include)
+        target_link_libraries(SecureRulesGuiTest PRIVATE ${GCM4DR_QT_WIDGETS} gcm_ipc_proto grcm_ipc_client)
+        set_target_properties(SecureRulesGuiTest PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}")
+        add_test(NAME secure_rules_gui_test COMMAND SecureRulesGuiTest)
+        set_tests_properties(secure_rules_gui_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
         add_executable(GCM4DRConfigGui tools/gcm4dr_config_gui.cxx)
         target_link_libraries(GCM4DRConfigGui PRIVATE ${GCM4DR_QT_WIDGETS})
         set_target_properties(GCM4DRConfigGui PROPERTIES
             RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}"
         )
 
-        add_executable(GCMCliConsoleGUI tools/gcm_cli_console_gui.cxx)
+        add_executable(GCMCliConsoleGUI tools/gcm_cli_console_gui.cxx utils/PdoOutputLimits.cxx)
+        target_include_directories(GCMCliConsoleGUI PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/utils")
         target_link_libraries(GCMCliConsoleGUI PRIVATE
             grcm_ipc_client
             ${GCM4DR_QT_WIDGETS}
@@ -577,6 +587,15 @@ if((UNIX OR WIN32) AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/GrcmIpcTest.cxx
     )
 
     add_test(NAME grcm_ipc_test COMMAND GrcmIpcTest)
+endif()
+
+if(TARGET GCM4DexRobot)
+    add_executable(SecureRulesTest tests/SecureRulesTest.cxx ${GCM4DexRobot_CORE_SOURCES})
+    target_include_directories(SecureRulesTest PRIVATE include common utils connectivity gecm server tools proto)
+    target_link_libraries(SecureRulesTest PRIVATE soem gcm_ipc_proto Threads::Threads)
+    target_compile_definitions(SecureRulesTest PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    set_target_properties(SecureRulesTest PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROEC_BIN_DIR}")
+    add_test(NAME secure_rules_test COMMAND SecureRulesTest)
 endif()
 
 if(TARGET GCM4DexRobot AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestMain.cxx")

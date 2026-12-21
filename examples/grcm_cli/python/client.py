@@ -91,8 +91,8 @@ def main():
             descriptor = gcm_ipc_pb2.SegmentDescriptor.FromString(C.string_at(ptr, size.value))
         finally:
             lib.grcm_client_free(ptr)
-        if descriptor.abi_version != 1 or descriptor.data_layout_version != 6:
-            raise RuntimeError('example supports ABI 1 / data layout 6 only')
+        if descriptor.abi_version != 1 or descriptor.data_layout_version != 7:
+            raise RuntimeError('example supports ABI 1 / data layout 7 only')
         print(descriptor)
         slave = next(s for s in descriptor.slaves if s.slave == a.slave)
         frame = Frame()

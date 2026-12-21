@@ -550,6 +550,53 @@ extern "C"
         return GRCM_OK;
     }
 
+    grcm_result grcm_client_pdo_write_tracked(grcm_client_t *client, const grcm_pdo_output *output,
+                                              uint64_t *sequence)
+    {
+        if (!client || !output || !sequence)
+        {
+            return GRCM_ERR_INVALID;
+        }
+
+        return client->shm->pushPdoOutput(output->outputs, output->output_length,
+                                          output->slave_mask, sequence)
+                   ? GRCM_OK
+                   : GRCM_ERR_QUEUE;
+    }
+
+    grcm_result grcm_client_pdo_write_result(grcm_client_t *client, uint64_t sequence,
+                                             grcm_pdo_write_result *result)
+    {
+        if (!client || !result || !sequence)
+        {
+            return GRCM_ERR_INVALID;
+        }
+
+        return client->shm->pdoOutputResult(sequence, *result) ? GRCM_OK : GRCM_ERR_NOT_READY;
+    }
+
+    grcm_result grcm_client_secure_rules_reload(grcm_client_t *client, uint16_t slave,
+                                                uint64_t *sequence)
+    {
+        if (!client || !sequence || !slave)
+        {
+            return GRCM_ERR_INVALID;
+        }
+
+        return client->shm->requestRulesReload(slave, *sequence) ? GRCM_OK : GRCM_ERR_QUEUE;
+    }
+
+    grcm_result grcm_client_secure_rules_status(grcm_client_t *client,
+                                                grcm_secure_rules_status *status)
+    {
+        if (!client || !status)
+        {
+            return GRCM_ERR_INVALID;
+        }
+
+        return client->shm->rulesStatus(*status) ? GRCM_OK : GRCM_ERR_NOT_READY;
+    }
+
     grcm_result grcm_client_sdo_transfer(grcm_client_t *client, const grcm_sdo_request *request,
                                          grcm_sdo_response *response, uint32_t timeout_ms)
     {

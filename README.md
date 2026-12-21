@@ -363,3 +363,24 @@ and SDO access. Saving is atomic and requires valid JSON within 4 MiB.
 The editor does not verify a live device or remap PDOs; Load Schema in the
 console still checks actual identity and active mappings. See the
 [schema convention](docs/tools/client/device-schema-convention.md).
+
+
+## PDO output secure rules
+
+Use **Secure Rules** from a slave's context menu in GCMCliConsoleGUI, or edit
+rules offline in GCMSchemaJsonEditor. The editor builds AND/OR expression
+trees and explains conflicting conditions. Rules are matched to the device's
+vendor ID, product ID and revision in `devices.ini`, and checked against its
+active RxPDO mapping.
+
+**Save** writes a JSON file under `secure-rules/` beside the device inventory;
+**Apply to Service** validates and activates it without restarting the service.
+The service rejects an entire output command if any selected slave violates its
+rules. The console reports the result, and client applications can use the
+tracked PDO write API to query acceptance or rejection. See the
+[secure-rules guide](docs/pdo-output-limits-expression-design.md) for the file
+format, activation behavior and an example.
+
+This feature changes the shared-memory data layout to version 7. Deploy the
+rebuilt service, client library and GUIs together and restart the service once
+to upgrade; later rule changes can be applied without restarting.

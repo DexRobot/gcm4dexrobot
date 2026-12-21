@@ -4,6 +4,7 @@
  * See LICENSE.md for full license information. GPL means GPL-3.0-only.
  */
 #include <QtWidgets>
+#include "SecureRulesDialog.hxx"
 #include <cmath>
 #include <algorithm>
 #include <functional>
@@ -12,6 +13,16 @@ namespace
 {
 QString validate(const QJsonObject &root)
 {
+    if (root.contains("output_limits"))
+    {
+        DexRobot::PdoOutputLimits compiler;
+        QString error;
+        if (!SecureRulesDialog::validateDocument(root, compiler, error))
+        {
+            return error;
+        }
+    }
+
     if (root.value("schema_version").toDouble() != 1 || root.value("byte_order") != "little" ||
         root.value("name").toString().trimmed().isEmpty())
     {
@@ -387,6 +398,33 @@ class Editor : public QMainWindow
                     });
 
         };
+
+        action("Secure Rules",
+               [this]
+               {
+                   auto doc = collect();
+                   auto id = doc.value("identity").toObject();
+                   bool a = false, b = false, c = false;
+                   auto key = DexRobot::PdoOutputLimits::deviceKey(
+                       id.value("vendor_id").toString().toUInt(&a, 0),
+                       id.value("product_id").toString().toUInt(&b, 0),
+                       id.value("revision").toString().toUInt(&c, 0));
+                   if (!a || !b || !c)
+                   {
+                       throw QString("Set a valid device identity first.");
+                   }
+
+                   SecureRulesDialog dialog(QString::fromStdString(key), doc,
+                                            "/etc/dexrobot/devices.ini", 0, {}, this);
+                   dialog.exec();
+                   if (!dialog.generatedDocument().isEmpty())
+                   {
+                       doc["device_key"] = QString::fromStdString(key);
+                       doc["output_limits"] = dialog.generatedDocument().value("output_limits");
+                       display(doc);
+                       dirty = true;
+                   }
+               });
 
         action("New",
                [this]

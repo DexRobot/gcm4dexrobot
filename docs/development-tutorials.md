@@ -783,3 +783,26 @@ Use a qualified group name when multiple interfaces publish the same product.
 Device transfer success requires response status 1, not just IPC result GRCM_OK.
 Measure PDO cycle timing and WKC under representative load separately; desktop
 OS scheduling and packet capture do not guarantee a hard real-time cycle.
+
+
+## PDO output secure rules
+
+`utils/PdoOutputLimits.*` shares a bounded JSON-tree validator, interval/branch
+semantic analysis and postfix evaluator between the server and GUIs. Preparation
+allocates on the mailbox worker; `accepts()` performs bounded evaluation without
+allocation in the PDO cycle. `SecureRulesStore.hxx` reads inventory-relative
+identity registrations and validates the complete active output schema.
+
+`ECAdapter::applyPdoOutputs()` checks all selected slave slices before copying
+any bytes, then publishes a tracked command result. `reloadSecureRules()` uses a
+single snapshot per identity, checks current outputs and swaps all matching
+programs under the bus mutex between PDO cycles. Invalid reloads retain active
+rules. The new control/result APIs are declared in `grcm_ipc.h`; shared-memory
+layout 7 requires rebuilding/deploying service and client library together.
+
+`tools/SecureRulesDialog.hxx` is shared by both GUI tools. Tests
+`SecureRulesTest` exercise actual service methods without a NIC, while
+`SecureRulesGuiTest` checks JSON generation and Explain diagrams offscreen.
+Run `ctest --test-dir <build> --output-on-failure`. See the
+[design and operational guide](pdo-output-limits-expression-design.md) for grammar,
+identity binding, resource limits and activation semantics.

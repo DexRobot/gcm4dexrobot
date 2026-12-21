@@ -41,6 +41,9 @@ namespace DexRobot
 namespace
 {
 
+static_assert(std::atomic_ref<uint64_t>::is_always_lock_free);
+static_assert(std::atomic_ref<uint32_t>::is_always_lock_free);
+
 constexpr uint64_t INVALID_SEQUENCE = std::numeric_limits<uint64_t>::max();
 
 bool processAlive(const int32_t pid)
@@ -464,6 +467,11 @@ bool GCMServerRWMem::initialize(PublicPrefix *prefix, SharedHeader *header, cons
     }
 
     if (!initProcessSharedMutex(&header->sdoMutex))
+    {
+        return false;
+    }
+
+    if (!initProcessSharedMutex(&header->rulesMutex))
     {
         return false;
     }
@@ -928,7 +936,7 @@ bool GCMServerRWMem::readLatestPdo(PdoFrame &out) const
 }
 
 bool GCMServerRWMem::pushPdoOutput(const void *outputs, const uint16_t length,
-                                   const uint64_t slaveMask)
+                                   const uint64_t slaveMask, uint64_t *token)
 {
     if (header_ == nullptr || outputs == nullptr || length == 0 ||
         length > header_->maxPdoOutputBytes)
@@ -960,6 +968,11 @@ bool GCMServerRWMem::pushPdoOutput(const void *outputs, const uint16_t length,
     std::atomic_ref<uint64_t>(slot.sequence).store(sequence, std::memory_order_release);
     std::atomic_ref<uint64_t>(header_->pdoOutputWriteSeq)
         .store(sequence + 1, std::memory_order_release);
+
+    if (token)
+    {
+        *token = sequence + 1;
+    }
 
     pthread_mutex_unlock(&header_->pdoOutputMutex);
     return true;
@@ -1021,6 +1034,161 @@ bool GCMServerRWMem::readPdoOutput(PdoOutputFrame &out) const
     }
 
     std::atomic_ref<uint64_t>(header_->pdoOutputTail).store(tail + 1, std::memory_order_release);
+    return true;
+}
+
+void GCMServerRWMem::completePdoOutput(uint64_t token, const grcm_pdo_write_result &r)
+{
+    auto &slot = header_->outputResults[token % 256];
+    std::atomic_ref<uint64_t>(slot.sequence).store(0, std::memory_order_seq_cst);
+    std::atomic_ref<uint64_t>(slot.version).store(r.rules_version);
+    std::atomic_ref<uint32_t>(slot.status).store(r.status);
+    std::atomic_ref<uint32_t>(slot.slave).store(r.slave);
+    std::atomic_ref<uint32_t>(slot.rule).store(r.rule);
+    const uint32_t length = std::min<uint32_t>(r.output_length, GRCM_MAX_PDO_OUTPUT_BYTES);
+    std::atomic_ref<uint32_t>(slot.length).store(length);
+    for (size_t n = 0; n < (length + 7) / 8; ++n)
+    {
+        uint64_t word = 0;
+        std::memcpy(&word, r.outputs + n * 8, std::min<size_t>(8, length - n * 8));
+        std::atomic_ref<uint64_t>(slot.outputs[n]).store(word);
+    }
+
+    std::atomic_ref<uint64_t>(slot.sequence).store(token, std::memory_order_release);
+}
+
+bool GCMServerRWMem::pdoOutputResult(uint64_t token, grcm_pdo_write_result &r) const
+{
+    if (!header_ || !token)
+    {
+        return false;
+    }
+
+    r = {};
+    auto &slot = header_->outputResults[token % 256];
+    if (std::atomic_ref<uint64_t>(slot.sequence).load(std::memory_order_acquire) == token)
+    {
+        r.rules_version = std::atomic_ref<uint64_t>(slot.version).load();
+        r.status = std::atomic_ref<uint32_t>(slot.status).load();
+        r.slave = std::atomic_ref<uint32_t>(slot.slave).load();
+        r.rule = std::atomic_ref<uint32_t>(slot.rule).load();
+        r.output_length = std::min<uint32_t>(std::atomic_ref<uint32_t>(slot.length).load(),
+                                             GRCM_MAX_PDO_OUTPUT_BYTES);
+        for (size_t n = 0; n < (r.output_length + 7) / 8; ++n)
+        {
+            const uint64_t word = std::atomic_ref<uint64_t>(slot.outputs[n]).load();
+            std::memcpy(r.outputs + n * 8, &word, std::min<size_t>(8, r.output_length - n * 8));
+        }
+
+        if (std::atomic_ref<uint64_t>(slot.sequence).load(std::memory_order_acquire) == token)
+        {
+            return true;
+        }
+
+        r = {};
+    }
+
+    if (std::atomic_ref<uint64_t>(slot.sequence).load(std::memory_order_acquire) > token)
+    {
+        r.status = 3;
+        return true;
+    }
+
+    const auto head = pdoOutputSeq();
+    if (head >= token && head - token >= header_->pdoOutputDepth &&
+        std::atomic_ref<uint64_t>(header_->pdoOutputTail).load(std::memory_order_acquire) >= token)
+    {
+        r.status = 3;
+    }
+
+    return true;
+}
+
+bool GCMServerRWMem::requestRulesReload(uint16_t slave, uint64_t &sequence)
+{
+    if (!header_ || !slave || !lockRobust(&header_->rulesMutex))
+    {
+        return false;
+    }
+
+    auto &r = header_->rulesStatus;
+    const bool idle = r.state != 1 && r.state != 2;
+    if (idle)
+    {
+        ++r.sequence;
+        r.slave = slave;
+        r.state = 1;
+        r.detail[0] = 0;
+        sequence = r.sequence;
+    }
+
+    pthread_mutex_unlock(&header_->rulesMutex);
+    return idle;
+}
+
+bool GCMServerRWMem::takeRulesReload(uint16_t &slave, uint64_t &sequence)
+{
+    if (!header_ || !lockRobust(&header_->rulesMutex))
+    {
+        return false;
+    }
+
+    auto &r = header_->rulesStatus;
+    const bool pending = r.state == 1;
+    if (pending)
+    {
+        r.state = 2;
+        slave = static_cast<uint16_t>(r.slave);
+        sequence = r.sequence;
+    }
+
+    pthread_mutex_unlock(&header_->rulesMutex);
+    return pending;
+}
+
+void GCMServerRWMem::completeRulesReload(uint64_t sequence, bool ok, const std::string &detail,
+                                         uint64_t version)
+{
+    if (!header_ || !lockRobust(&header_->rulesMutex))
+    {
+        return;
+    }
+
+    auto &r = header_->rulesStatus;
+    if (r.sequence == sequence)
+    {
+        r.state = ok ? 3 : 4;
+        if (ok)
+        {
+            r.active_version = version;
+        }
+
+        std::snprintf(r.detail, sizeof(r.detail), "%s", detail.c_str());
+    }
+
+    pthread_mutex_unlock(&header_->rulesMutex);
+}
+
+void GCMServerRWMem::setRulesVersion(uint64_t version)
+{
+    if (!header_ || !lockRobust(&header_->rulesMutex))
+    {
+        return;
+    }
+
+    header_->rulesStatus.active_version = version;
+    pthread_mutex_unlock(&header_->rulesMutex);
+}
+
+bool GCMServerRWMem::rulesStatus(grcm_secure_rules_status &status) const
+{
+    if (!header_ || !lockRobust(&header_->rulesMutex))
+    {
+        return false;
+    }
+
+    status = header_->rulesStatus;
+    pthread_mutex_unlock(&header_->rulesMutex);
     return true;
 }
 

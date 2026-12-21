@@ -105,4 +105,5 @@ message SegmentDescriptor {
 
     // Exact NIC identifier accepted by -i; segment keys include this identity.
     string interface_name            = 20;
+    string device_inventory_path     = 21; // Effective devices.ini; secure-rules is beside it.
 }

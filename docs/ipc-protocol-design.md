@@ -285,12 +285,15 @@ The authoritative public contract is `docs/grcm-ipc-abi.md`. Summary:
 
 The earlier rendezvous-file design described in this document is superseded.
 
-## Current client implementation note (2026-12-01)
+## Current client implementation note (2026-12-17)
 
-The evaluation above is a design history. Current ABI 1 / data layout 6 uses a
+The evaluation above is a design history. Current ABI 1 / data layout 7 uses a
 protobuf SegmentDescriptor and native synchronized PDO/SDO rings, plus mmap FoE
 images. [Python/Java examples](../examples/grcm_cli/README.md) use generated
 protobuf bindings and the public C client library, rather than implementing
 native locks in each language. GUI JSON device schemas describe payload
 semantics and do not turn ring slots into protobuf messages or override active
 PDO mappings. See the [schema convention](tools/client/device-schema-convention.md).
+
+PDO secure-rule activation and tracked write completion use synchronized control
+records in layout 7. See [PDO output limits](pdo-output-limits-expression-design.md).
