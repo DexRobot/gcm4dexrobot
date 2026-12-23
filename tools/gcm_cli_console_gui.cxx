@@ -129,7 +129,6 @@ QString resultName(const grcm_result result)
     default:
         return QString("UNKNOWN(%1)").arg(result);
     }
-
 }
 
 QString hex32(const quint32 value)
@@ -155,7 +154,6 @@ QString toHex(const uint8_t *data, const int length)
         {
             out += '\n';
         }
-
     }
 
     return out.trimmed();
@@ -283,7 +281,6 @@ class CliConsoleWindow final : public QMainWindow
                     {
                         connectGroup();
                     }
-
                 });
 
         tabs_ = new QTabWidget(page);
@@ -333,31 +330,28 @@ class CliConsoleWindow final : public QMainWindow
         infoRow->addWidget(pausePdo_);
         layout->addLayout(infoRow);
 
-        auto *slaveFilter = new QLineEdit(page);
-        slaveFilter->setPlaceholderText(
-            "Filter slaves by number, name, vendor or product; Ctrl/Shift selects multiple nodes");
-        layout->addWidget(slaveFilter);
-        pdoNodes_ = new QListWidget(page);
+        pdoNodes_ = new QTableWidget(0, 1, page);
+        pdoNodes_->setSelectionBehavior(QAbstractItemView::SelectItems);
         pdoNodes_->setSelectionMode(QAbstractItemView::ExtendedSelection);
-        pdoNodes_->setMaximumHeight(110);
+        pdoNodes_->setMaximumHeight(180);
+        pdoNodes_->verticalHeader()->setVisible(false);
+        pdoNodes_->verticalHeader()->setMinimumSectionSize(24);
+        pdoNodes_->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+        pdoNodes_->horizontalHeader()->setStretchLastSection(true);
         layout->addWidget(pdoNodes_);
-        connect(slaveFilter, &QLineEdit::textChanged, this,
-                [this](const QString &text)
-                {
-                    for (int row = 0; row < pdoNodes_->count(); ++row)
-                    {
-                        pdoNodes_->item(row)->setHidden(!pdoNodes_->item(row)
-                                                             ->data(Qt::UserRole + 1)
-                                                             .toString()
-                                                             .contains(text, Qt::CaseInsensitive));
-                    }
-
-                    applyPdoSelection();
-                });
-
-        connect(pdoNodes_, &QListWidget::itemSelectionChanged, this,
+        connect(pdoNodes_, &QTableWidget::itemSelectionChanged, this,
                 [this]
                 {
+                    applyPdoSelection();
+                });
+        connect(pdoNodes_, &QTableWidget::cellClicked, this,
+                [this](int row, int column)
+                {
+                    if (auto *item = pdoNodes_->item(row, column))
+                    {
+                        pdoNodes_->setCurrentItem(item);
+                        item->setSelected(true);
+                    }
                     applyPdoSelection();
                 });
 
@@ -390,6 +384,7 @@ class CliConsoleWindow final : public QMainWindow
         pdoInputMapping_ = addMappingWindow(inputGroup, inputLayout, "Active TxPDO mapping");
 
         auto *outputGroup = new QGroupBox("PDO output image (client -> server)", split);
+        outputGroup_ = outputGroup;
         auto *outputLayout = new QVBoxLayout(outputGroup);
         pdoOutputTable_ = new QTableWidget(0, 4, outputGroup);
         pdoOutputTable_->setHorizontalHeaderLabels({"Object", "Index", "Value", "Comment"});
@@ -417,6 +412,13 @@ class CliConsoleWindow final : public QMainWindow
         outputBody->addWidget(controls);
         outputLayout->addLayout(outputBody, 1);
         pdoOutputMapping_ = addMappingWindow(controls, controlLayout, "Active RxPDO mapping");
+        auto *secureRules = new QPushButton("Secure Rules", controls);
+        controlLayout->addWidget(secureRules);
+        connect(secureRules, &QPushButton::clicked, this,
+                [this]
+                {
+                    openGroupSecureRules();
+                });
         split->setStretchFactor(0, 3);
         split->setStretchFactor(1, 7);
         split->setSizes({360, 840});
@@ -427,10 +429,9 @@ class CliConsoleWindow final : public QMainWindow
                 });
 
         auto *sendRow = new QVBoxLayout();
-        sendRow->addWidget(new QLabel("Slave mask (hex, 0 = selected):", outputGroup));
-        pdoMask_ = new QLineEdit("0x0", outputGroup);
-        pdoMask_->setMaximumWidth(140);
-        sendRow->addWidget(pdoMask_);
+        auto *slaveChecks = new QGroupBox("Slaves to send", outputGroup);
+        slaveChecksLayout_ = new QGridLayout(slaveChecks);
+        sendRow->addWidget(slaveChecks);
 
         auto *sendFull = new QPushButton("Send full image", outputGroup);
         auto *useLatest = new QPushButton("Use latest output", outputGroup);
@@ -880,7 +881,6 @@ class CliConsoleWindow final : public QMainWindow
             statusBar()->showMessage(QString("%1 active group(s).").arg(groupCombo_->count()),
                                      3000);
         }
-
     }
 
     void connectGroup()
@@ -930,8 +930,12 @@ class CliConsoleWindow final : public QMainWindow
         groupName_ = groupCombo_->currentText();
         loadDescriptor(descriptor);
         setConnectedState(true);
-        readCoeInfo();
         statusBar()->showMessage("Connected to " + groupName_, 4000);
+        QTimer::singleShot(0, this,
+                           [this]
+                           {
+                               readCoeInfo();
+                           });
     }
 
     void disconnectGroup()
@@ -957,8 +961,10 @@ class CliConsoleWindow final : public QMainWindow
         mappingReport_->clear();
         outputImage_.clear();
         slaves_.clear();
-        pdoNodes_->clear();
+        pdoNodes_->setRowCount(0);
         pdoSlaveCombo_->clear();
+        qDeleteAll(slaveChecks_);
+        slaveChecks_.clear();
         sdoSlaveCombo_->clear();
         coeSlaveCombo_->clear();
         slaveTable_->setRowCount(0);
@@ -1008,10 +1014,40 @@ class CliConsoleWindow final : public QMainWindow
             slaves_.push_back(slave);
         }
 
-        pdoNodes_->clear();
+        pdoNodes_->setRowCount(0);
         pdoSlaveCombo_->clear();
+        qDeleteAll(slaveChecks_);
+        slaveChecks_.clear();
         sdoSlaveCombo_->clear();
         coeSlaveCombo_->clear();
+        QMap<QString, int> typeColumns;
+        QVector<int> typeCounts;
+        QStringList typeHeaders;
+        for (const auto &slave : slaves_)
+        {
+            QString type = slave.type.trimmed();
+            if (type.isEmpty())
+            {
+                type = "Unknown";
+            }
+            if (!typeColumns.contains(type))
+            {
+                typeColumns.insert(type, typeColumns.size());
+                typeCounts.push_back(0);
+                typeHeaders.push_back(type);
+            }
+            ++typeCounts[typeColumns.value(type)];
+        }
+        int rows = 0;
+        for (const int count : typeCounts)
+        {
+            rows = std::max(rows, count);
+        }
+        pdoNodes_->setColumnCount(typeHeaders.size());
+        pdoNodes_->setHorizontalHeaderLabels(typeHeaders);
+        pdoNodes_->setRowCount(rows);
+        QVector<int> nextRows(typeHeaders.size(), 0);
+        int slaveRowHeight = std::max(24, pdoNodes_->fontMetrics().height() + 6);
         for (int i = 0; i < static_cast<int>(slaves_.size()); ++i)
         {
             const SlaveInfo &slave = slaves_[i];
@@ -1020,23 +1056,36 @@ class CliConsoleWindow final : public QMainWindow
                                       .arg(slave.type.isEmpty() ? "?" : slave.type)
                                       .arg(hex32(slave.vendor), hex32(slave.product));
             pdoSlaveCombo_->addItem(label, i);
-            auto *node = new QListWidgetItem(pdoNodes_);
-            node->setData(Qt::UserRole, slaves_[i].slave);
-            node->setData(Qt::UserRole + 1, label);
-            node->setData(Qt::AccessibleTextRole, label);
-            node->setSelected(i == 0);
-            auto *nodeWidget = new QWidget(pdoNodes_);
-            auto *nodeLayout = new QHBoxLayout(nodeWidget);
-            nodeLayout->setContentsMargins(6, 2, 6, 2);
-            auto *nodeLabel = new QLabel(label, nodeWidget);
-            nodeLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
-            auto *loadSchema = new QPushButton("Load Schema", nodeWidget);
-            nodeLayout->addWidget(loadSchema);
-            nodeLayout->addWidget(nodeLabel, 1);
-            // Only the label paints text; selected-item rendering must not
-            // draw another copy behind the row widget.
-            node->setSizeHint(nodeWidget->sizeHint());
-            pdoNodes_->setItemWidget(node, nodeWidget);
+            QString type = slave.type.trimmed();
+            if (type.isEmpty())
+            {
+                type = "Unknown";
+            }
+            const int column = typeColumns.value(type);
+            const int row = nextRows[column]++;
+            // The cell widget paints the label; keep the selection item textless
+            // so the delegate does not paint a second copy underneath it.
+            auto *item = new QTableWidgetItem;
+            item->setData(Qt::UserRole, slave.slave);
+            item->setData(Qt::UserRole + 1, label);
+            item->setToolTip(label);
+            pdoNodes_->setItem(row, column, item);
+            auto *cell = new QWidget(pdoNodes_);
+            auto *cellLayout = new QHBoxLayout(cell);
+            cellLayout->setContentsMargins(2, 1, 2, 1);
+            cellLayout->setSpacing(4);
+            auto *deviceLabel = new QLabel(label, cell);
+            QFont cellFont = pdoNodes_->font();
+            cellFont.setBold(false);
+            deviceLabel->setFont(cellFont);
+            deviceLabel->setTextFormat(Qt::PlainText);
+            deviceLabel->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+            cellLayout->addWidget(deviceLabel, 1);
+            auto *loadSchema = new QPushButton("Load Schema", cell);
+            const int buttonHeight = std::max(22, loadSchema->fontMetrics().height() + 4);
+            loadSchema->setFixedHeight(buttonHeight);
+            slaveRowHeight = std::max(slaveRowHeight, buttonHeight + 4);
+            cellLayout->addWidget(loadSchema);
             connect(loadSchema, &QPushButton::clicked, this,
                     [this, slaveNumber = slave.slave]
                     {
@@ -1047,40 +1096,39 @@ class CliConsoleWindow final : public QMainWindow
                         {
                             loadSlaveSchema(slaveNumber, path);
                         }
-
                     });
-
-            nodeWidget->setContextMenuPolicy(Qt::CustomContextMenu);
-            connect(nodeWidget, &QWidget::customContextMenuRequested, this,
-                    [this, nodeWidget, loadSchema, slave](const QPoint &point)
-                    {
-                        QMenu menu(this);
-                        auto *load = menu.addAction("Load Schema");
-                        auto *secure = menu.addAction("Secure Rules");
-                        auto *selected = menu.exec(nodeWidget->mapToGlobal(point));
-                        if (selected == load)
-                        {
-                            loadSchema->click();
-                        }
-                        else if (selected == secure)
-                        {
-                            const QString key =
-                                QString::fromStdString(DexRobot::PdoOutputLimits::deviceKey(
-                                    slave.vendor, slave.product, slave.revision));
-                            SecureRulesDialog dialog(
-                                key, slaveSchemas_.value(slave.slave), inventoryPath_, slave.slave,
-                                [this]
-                                {
-                                    return client_;
-                                },
-
-                                this);
-                            dialog.exec();
-                        }
-                    });
-
+            pdoNodes_->setCellWidget(row, column, cell);
             sdoSlaveCombo_->addItem(label, i);
             coeSlaveCombo_->addItem(label, i);
+        }
+        if (!pdoNodes_->selectedItems().size() && pdoNodes_->item(0, 0))
+        {
+            pdoNodes_->item(0, 0)->setSelected(true);
+        }
+        int slaveTableHeight = pdoNodes_->horizontalHeader()->sizeHint().height() +
+                               2 * pdoNodes_->frameWidth();
+        for (int row = 0; row < pdoNodes_->rowCount(); ++row)
+        {
+            pdoNodes_->setRowHeight(row, slaveRowHeight);
+            slaveTableHeight += pdoNodes_->rowHeight(row);
+        }
+        pdoNodes_->setMaximumHeight(std::min(180, slaveTableHeight));
+        pdoNodes_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        for (int i = 0; i < static_cast<int>(slaves_.size()); ++i)
+        {
+            const auto &slave = slaves_[i];
+            auto *check = new QCheckBox(QString("Slave %1").arg(slave.slave), outputGroup_);
+            check->setProperty("slave", slave.slave);
+            check->setChecked(i == 0);
+            slaveChecks_.push_back(check);
+            const int checkRow = (i / 2);
+            const int checkColumn = (i % 2);
+            slaveChecksLayout_->addWidget(check, checkRow, checkColumn, Qt::AlignLeft);
+            connect(check, &QCheckBox::toggled, this,
+                    [this](bool)
+                    {
+                        applyPdoSelection();
+                    });
         }
 
         descriptorView_->setPlainText(
@@ -1122,7 +1170,6 @@ class CliConsoleWindow final : public QMainWindow
             {
                 slaveTable_->setItem(row, column, new QTableWidgetItem(values[column]));
             }
-
         }
 
         ioMapTable_->setRowCount(0);
@@ -1144,7 +1191,6 @@ class CliConsoleWindow final : public QMainWindow
             {
                 ioMapTable_->setItem(row, column, new QTableWidgetItem(values[column]));
             }
-
         }
 
         coeTable_->setRowCount(0);
@@ -1160,7 +1206,6 @@ class CliConsoleWindow final : public QMainWindow
             sdoSlaveCombo_->setCurrentIndex(0);
             coeSlaveCombo_->setCurrentIndex(0);
         }
-
     }
 
     void setConnectedState(const bool connected)
@@ -1278,7 +1323,6 @@ class CliConsoleWindow final : public QMainWindow
                                 : QJsonDocument(metadata.toObject())
                                       .toJson(QJsonDocument::Indented));
                 }
-
             }
 
             if (sdoComplete_->isChecked())
@@ -1312,10 +1356,68 @@ class CliConsoleWindow final : public QMainWindow
             {
                 return field;
             }
-
         }
 
         return {};
+    }
+
+    void openGroupSecureRules()
+    {
+        if (slaves_.empty())
+        {
+            return;
+        }
+        const auto &owner = slaves_.front();
+        const QString key = QString::fromStdString(
+            DexRobot::PdoOutputLimits::deviceKey(owner.vendor, owner.product, owner.revision));
+        QJsonArray groupOutputs;
+        for (const auto &candidate : slaves_)
+        {
+            const auto schema = slaveSchemas_.value(candidate.slave);
+            const auto output = schema.value("pdo").toObject().value("output").toObject();
+            auto fields = output.value("fields").toArray();
+            for (const auto &mapping : inputMappings_)
+            {
+                if (!mapping.output || mapping.slave != candidate.slave)
+                {
+                    continue;
+                }
+                const QString index = QString("0x%1").arg(mapping.index, 4, 16, QChar('0'));
+                bool found = false;
+                for (const auto &value : fields)
+                {
+                    const auto field = value.toObject();
+                    found |= field.value("index").toString().toUInt(nullptr, 0) == mapping.index &&
+                             field.value("subindex").toInt() == mapping.subindex;
+                }
+                if (!found)
+                {
+                    fields.append(QJsonObject{
+                        {"index", index}, {"subindex", int(mapping.subindex)},
+                        {"offset_bytes", mapping.bitOffset / 8 - int(candidate.outOffset)},
+                        {"bit_length", mapping.bitLength}});
+                }
+            }
+            if (fields.isEmpty())
+            {
+                continue;
+            }
+            groupOutputs.append(QJsonObject{
+                {"slave", int(candidate.slave)},
+                {"device_key", QString::fromStdString(DexRobot::PdoOutputLimits::deviceKey(
+                                   candidate.vendor, candidate.product, candidate.revision))},
+                {"group_offset_bytes", int(candidate.outOffset)},
+                {"size_bytes", int(candidate.outLength)},
+                {"fields", fields}});
+        }
+        SecureRulesDialog dialog(
+            key, slaveSchemas_.value(owner.slave), inventoryPath_, owner.slave,
+            [this]
+            {
+                return client_;
+            },
+            this, groupOutputs);
+        dialog.exec();
     }
 
     void loadSlaveSchema(int slaveNumber, const QString &path)
@@ -1361,7 +1463,6 @@ class CliConsoleWindow final : public QMainWindow
             {
                 slave = &candidate;
             }
-
         }
 
         if (!slave)
@@ -1381,7 +1482,6 @@ class CliConsoleWindow final : public QMainWindow
                 reject("Device identity mismatch: " + keys[i]);
                 return;
             }
-
         }
 
         QMap<QString, int> widths{{"int8", 8},   {"uint8", 8},   {"int16", 16}, {"uint16", 16},
@@ -1418,7 +1518,6 @@ class CliConsoleWindow final : public QMainWindow
                 {
                     ++active;
                 }
-
             }
 
             for (const auto &value : block.value("fields").toArray())
@@ -1446,7 +1545,6 @@ class CliConsoleWindow final : public QMainWindow
                     {
                         found = true;
                     }
-
                 }
 
                 if (!found)
@@ -1464,7 +1562,6 @@ class CliConsoleWindow final : public QMainWindow
                 reject("Incomplete PDO schema.");
                 return;
             }
-
         }
 
         QMap<QString, bool> sdoSeen;
@@ -1509,14 +1606,16 @@ class CliConsoleWindow final : public QMainWindow
 
     bool pdoSlaveSelected(int slave) const
     {
-        for (int row = 0; row < pdoNodes_->count(); ++row)
+        for (int row = 0; row < pdoNodes_->rowCount(); ++row)
         {
-            const auto *item = pdoNodes_->item(row);
-            if (item->data(Qt::UserRole).toInt() == slave)
+            for (int column = 0; column < pdoNodes_->columnCount(); ++column)
             {
-                return item->isSelected() && !item->isHidden();
+                const auto *item = pdoNodes_->item(row, column);
+                if (item && item->data(Qt::UserRole).toInt() == slave)
+                {
+                    return item->isSelected() && !pdoNodes_->isRowHidden(row);
+                }
             }
-
         }
 
         return false;
@@ -1531,7 +1630,6 @@ class CliConsoleWindow final : public QMainWindow
             {
                 mask |= quint64{1} << (slave.slave - 1);
             }
-
         }
 
         return mask;
@@ -1560,7 +1658,6 @@ class CliConsoleWindow final : public QMainWindow
                                          "/ IO Map and click Read CoE info.")
                                      .arg(slave.slave));
             }
-
         }
 
         if (reports.isEmpty())
@@ -1573,7 +1670,6 @@ class CliConsoleWindow final : public QMainWindow
         {
             driveReadback_->setPlainText(text);
         }
-
     }
 
     void applyPdoSelection()
@@ -1596,7 +1692,6 @@ class CliConsoleWindow final : public QMainWindow
 
                 ++row;
             }
-
         }
 
         for (int i = 0; i < static_cast<int>(outputRows_.size()); ++i)
@@ -1609,7 +1704,6 @@ class CliConsoleWindow final : public QMainWindow
             pdoInputMapping_->setPlainText(
                 mappedFields(lastFrame_.inputs, lastFrame_.input_length, false));
         }
-
     }
 
     int selectedSlaveIndex() const
@@ -1642,7 +1736,6 @@ class CliConsoleWindow final : public QMainWindow
         {
             slaveInputView_->clear();
         }
-
     }
 
     void updateSelectedOutput()
@@ -1664,7 +1757,6 @@ class CliConsoleWindow final : public QMainWindow
         {
             slaveOutputEdit_->clear();
         }
-
     }
 
     void updateSelectedSlaveView()
@@ -1714,25 +1806,10 @@ class CliConsoleWindow final : public QMainWindow
             return;
         }
 
-        bool maskOk = true;
-        quint64 mask = 0;
-        const QString maskText = pdoMask_->text().trimmed();
-        if (!maskText.isEmpty())
-        {
-            mask = maskText.toULongLong(&maskOk, 0);
-        }
-
-        if (!maskOk)
-        {
-            QMessageBox::warning(this, "Invalid mask", "Slave mask must be a hex/dec integer.");
-            return;
-        }
-
-        const quint64 selectedMask = selectedPdoMask();
-        mask = mask == 0 ? selectedMask : mask & selectedMask;
+        const quint64 mask = selectedPdoMask();
         if (mask == 0)
         {
-            statusBar()->showMessage("Select at least one visible slave to send outputs.", 4000);
+            statusBar()->showMessage("Check at least one slave to send outputs.", 4000);
             return;
         }
 
@@ -2014,7 +2091,6 @@ class CliConsoleWindow final : public QMainWindow
                                    {
                                        onSdoDone(rc, request, response);
                                    });
-
             });
 
         sdoThread_->start();
@@ -2059,7 +2135,6 @@ class CliConsoleWindow final : public QMainWindow
             appendCoeLog(request.slave, object,
                          QString("abort native=%1").arg(response.native_code));
         }
-
     }
 
     void appendCoeLog(const quint16 slave, const QString &object, const QString &result)
@@ -2204,7 +2279,6 @@ class CliConsoleWindow final : public QMainWindow
                                                      uint16_t(entry >> 16), uint8_t(entry >> 8)});
                                 bit += bits;
                             }
-
                         }
 
                         if (valid && bit == (output ? device.outOffset + device.outLength
@@ -2213,9 +2287,7 @@ class CliConsoleWindow final : public QMainWindow
                         {
                             mappings.insert(mappings.end(), deviceMap.begin(), deviceMap.end());
                         }
-
                     }
-
                 }
 
                 QTimer::singleShot(
@@ -2239,7 +2311,6 @@ class CliConsoleWindow final : public QMainWindow
                         mappingReport_->setPlainText(report);
                         onCoeDone(slave, labels, results);
                     });
-
             });
 
         sdoThread_->start();
@@ -2286,7 +2357,6 @@ class CliConsoleWindow final : public QMainWindow
                 {
                     value = "(empty)";
                 }
-
             }
 
             coeTable_->setItem(row, 0, new QTableWidgetItem(labels[row]));
@@ -2380,9 +2450,11 @@ class CliConsoleWindow final : public QMainWindow
             }
 
             const auto definition = schemaField(entry);
-            const QString name = definition.value("field").toString("Unspecified");
-            const QString meaning =
-                definition.value("meaning").toString("Load a schema for descriptions");
+            const QString name =
+                definition.value("field").toString(QString("0x%1:%2")
+                                                       .arg(entry.index, 4, 16, QChar('0'))
+                                                       .arg(entry.subindex, 2, 16, QChar('0')));
+            const QString meaning = definition.value("meaning").toString();
             QString bytes = "Unavailable";
             if (entry.bitOffset + entry.bitLength <= length * 8)
             {
@@ -2393,7 +2465,6 @@ class CliConsoleWindow final : public QMainWindow
                     {
                         field[bit / 8] = char(uint8_t(field[bit / 8]) | (1u << (bit % 8)));
                     }
-
                 }
 
                 bytes = toHex(field);
@@ -2426,7 +2497,6 @@ class CliConsoleWindow final : public QMainWindow
                     font.setBold(true);
                     item->setFont(font);
                 }
-
             }
 
             ++row;
@@ -2480,12 +2550,14 @@ class CliConsoleWindow final : public QMainWindow
                 {
                     field[bit / 8] = char(uint8_t(field[bit / 8]) | (1u << (bit % 8)));
                 }
-
             }
 
             pdoOutputTable_->setItem(row, 2, new QTableWidgetItem(toHex(field)));
             const auto definition = schemaField(entry);
-            const QString name = definition.value("field").toString("Unspecified");
+            const QString name =
+                definition.value("field").toString(QString("0x%1:%2")
+                                                       .arg(entry.index, 4, 16, QChar('0'))
+                                                       .arg(entry.subindex, 2, 16, QChar('0')));
             auto *comment = new QTableWidgetItem(definition.value("meaning").toString());
             comment->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
             pdoOutputTable_->setItem(row, 3, comment);
@@ -2569,7 +2641,6 @@ class CliConsoleWindow final : public QMainWindow
 
                 bytes[target / 8] = char(value);
             }
-
         }
 
         return true;
@@ -2603,7 +2674,6 @@ class CliConsoleWindow final : public QMainWindow
                 {
                     value[b / 8] = char(uint8_t(value[b / 8]) | (1u << (b % 8)));
                 }
-
             }
 
             text += QString("Slave %1  0x%2:%3  [%4 bits]  %5\n")
@@ -2652,9 +2722,7 @@ class CliConsoleWindow final : public QMainWindow
             {
                 ioMapTable_->item(row, 8)->setText(output);
             }
-
         }
-
     }
 
     // ---- lifecycle -------------------------------------------------------
@@ -2687,10 +2755,12 @@ class CliConsoleWindow final : public QMainWindow
     QPlainTextEdit *pdoOutputMapping_ = nullptr;
     QTableWidget *pdoOutputTable_ = nullptr;
     std::vector<InputMapping> outputRows_;
-    QLineEdit *pdoMask_ = nullptr;
     QString inventoryPath_;
     QMap<int, QJsonObject> slaveSchemas_;
-    QListWidget *pdoNodes_ = nullptr;
+    QTableWidget *pdoNodes_ = nullptr;
+    QGridLayout *slaveChecksLayout_ = nullptr;
+    QList<QCheckBox *> slaveChecks_;
+    QGroupBox *outputGroup_ = nullptr;
     QComboBox *pdoSlaveCombo_ = nullptr;
     QPlainTextEdit *slaveInputView_ = nullptr;
     QPlainTextEdit *slaveOutputEdit_ = nullptr;

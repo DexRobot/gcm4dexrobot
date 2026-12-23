@@ -89,8 +89,10 @@ class ECAdapter final : public IConnAdapter
         uint16_t inputBytes = 0;
         uint16_t outputBytes = 0;
         std::vector<GroupSlave> members;
+        std::vector<PdoOutputLimits> groupRules;
         std::vector<uint8_t> inputImage;
         std::vector<uint8_t> outputImage;
+        std::vector<uint8_t> proposedOutputImage;
 
         // Identity signature used to decide whether a segment can be reused
         // across a live topology update.

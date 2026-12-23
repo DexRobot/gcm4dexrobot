@@ -50,6 +50,19 @@ unavailable/incompatible mappings reject activation. Client SDO writes to
 0x1600–0x17FF or 0x1C12 are refused while this service owns the active mapping;
 remapping requires a new scan so compiled offsets cannot become stale.
 
+For cross-slave rules, add `group_outputs`: one binding for each slave whose fields
+may be referenced. Each binding contains the bus `slave`, exact `device_key`,
+`group_offset_bytes` from the active group layout, local `size_bytes`, and the
+ordered local `fields` array using the same format as `pdo.output.fields`. GCM
+checks every binding, identity, group offset and field against the live scan before
+compiling. The GUI builds these bindings from schemas loaded for group members.
+A predicate then names all three coordinates explicitly:
+
+```json
+{"slave": 3, "device_key": "0x00000001:0x00000002:0x00000003",
+ "index": "0x7000:0x03", "max": 50}
+```
+
 See `examples/tools/client/secure-rules/control-board.json` for an illustrative
 DexHand control-board rule document. It is not installed or activated automatically.
 
@@ -61,13 +74,17 @@ No textual expression parser or parentheses are used. Protobuf parses JSON into
 ```text
 rule       := {"id": unique-string, "policy": "reject", "rule": node}
 node       := predicate | group
-predicate  := {"index": "0xIIII:0xSS", "min"?: integer, "max"?: integer}
+predicate  := {"slave": bus-id, "device_key": exact-identity,
+               "index": "0xIIII:0xSS", "min"?: integer, "max"?: integer}
 group      := {"operator": "AND" | "OR", "rules": [node, node, ...]}
 ```
 
-A predicate requires at least one bound. All bounds are inclusive raw integer
-PDO values, independent of physical units or `scale`. Both bounds must hold
-when both are present. Every named rule must pass (implicit AND).
+A predicate requires at least one bound, a positive EtherCAT slave ID and the exact
+`device_key` expected at that bus position. The index is resolved only in that
+slave's active output map. This makes repeated object indices on different slaves
+unambiguous and detects a changed device at the referenced position. All bounds
+are inclusive raw integer PDO values, independent of physical units or `scale`.
+Both bounds must hold when both are present. Every named rule must pass (implicit AND).
 
 ```json
 {
@@ -81,11 +98,14 @@ when both are present. Every named rule must pass (implicit AND).
           {
             "operator": "AND",
             "rules": [
-              {"index": "0x7000:0x03", "max": 50},
-              {"index": "0x7000:0x04", "max": 30}
+              {"slave": 3, "device_key": "0x000012A9:0x00000002:0x00000001",
+             "index": "0x7000:0x03", "max": 50},
+              {"slave": 3, "device_key": "0x000012A9:0x00000002:0x00000001",
+             "index": "0x7000:0x04", "max": 30}
             ]
           },
-          {"index": "0x7000:0x05", "min": -20}
+          {"slave": 3, "device_key": "0x000012A9:0x00000002:0x00000001",
+           "index": "0x7000:0x05", "min": -20}
         ]
       }
     }
@@ -151,9 +171,10 @@ active rules and outputs remain unchanged. The service returns a failure reason
 and the active version. Outputs are never clamped or rewritten to make a new
 rule pass. Bring current outputs into compliance and retry Apply.
 
-One Apply affects matching identities in that interface/product group. Other
-interfaces/groups require their own Apply. Reload is serialized per group and
-may wait for an ongoing SDO/FoE operation. The GUI reports completion asynchronously.
+One Apply rebuilds and swaps the complete rule set for the selected interface and
+device group. Predicates may couple any mapped outputs in that group, including
+outputs on different slaves. Other interfaces/groups require their own Apply.
+Reload is serialized per group and may wait for an ongoing SDO/FoE operation. The GUI reports completion asynchronously.
 
 No matching file on initial startup means no rules for that identity. Malformed
 files, duplicate identities and unreadable rule directories fail closed. Once
@@ -170,10 +191,12 @@ paths. GUI/offline validation does not replace authoritative active-map checks.
 
 ## Command enforcement and client feedback
 
-For each queued command, GCM validates every selected slave before copying any
-bytes. Each selected nonempty output slice must be fully present in the group
-image; untouched slaves retain their current outputs. An unknown slave-mask bit,
-truncated selected slice or failed predicate rejects the **entire command**.
+For each queued command, GCM assembles a complete proposed group image from current
+outputs and overlays selected slave slices. It evaluates every local and group-wide
+rule against that merged image before copying any bytes. Each selected nonempty
+output slice must be fully present; untouched slaves retain their current outputs.
+An unknown slave-mask bit, truncated selected slice or failed predicate rejects
+the **entire command**.
 All selected outputs remain unchanged, including slaves whose predicates passed.
 There is no clamping. These rules govern PDO writes, not independent SDO/FoE
 operations or physical motion guarantees.

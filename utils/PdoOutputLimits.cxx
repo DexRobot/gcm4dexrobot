@@ -128,6 +128,100 @@ bool PdoOutputLimits::schemaFields(const Object &document, const std::vector<Fie
     return true;
 }
 
+bool PdoOutputLimits::groupSchemaFields(const Object &document, const std::vector<Field> &groupWire,
+                                        std::vector<Field> &typed, std::string &error)
+{
+    typed.clear();
+    const auto &entries = get(document, "group_outputs");
+    if (entries.kind_case() != Value::kListValue || entries.list_value().values_size() == 0)
+    {
+        error = "group_outputs must be a non-empty array";
+        return false;
+    }
+
+    std::set<uint16_t> seen;
+    for (const auto &entryValue : entries.list_value().values())
+    {
+        if (entryValue.kind_case() != Value::kStructValue)
+        {
+            error = "Each group_outputs entry must be an object";
+            return false;
+        }
+        const auto &entry = entryValue.struct_value();
+        if (entry.fields_size() != 5)
+        {
+            error = "group_outputs entry requires slave, device_key, group_offset_bytes, "
+                    "size_bytes and fields";
+            return false;
+        }
+        const auto &id = get(entry, "slave");
+        const auto deviceKey = canonicalDeviceKey(get(entry, "device_key").string_value());
+        const auto &sizeValue = get(entry, "size_bytes");
+        const auto &fieldsValue = get(entry, "fields");
+        if (!number(id) || id.number_value() < 1 || id.number_value() > 65535 ||
+            deviceKey.empty() || !number(sizeValue) || sizeValue.number_value() < 0 ||
+            fieldsValue.kind_case() != Value::kListValue)
+        {
+            error = "Invalid group_outputs binding";
+            return false;
+        }
+        const auto slave = static_cast<uint16_t>(id.number_value());
+        if (!seen.insert(slave).second)
+        {
+            error = "Duplicate slave in group_outputs";
+            return false;
+        }
+        std::vector<Field> actual;
+        for (const auto &field : groupWire)
+        {
+            if (field.slave == slave && canonicalDeviceKey(field.deviceKey) == deviceKey)
+            {
+                actual.push_back(field);
+            }
+        }
+        if (actual.empty())
+        {
+            error = "group_outputs binding does not match an active slave and identity";
+            return false;
+        }
+        const size_t base = actual.front().offset;
+        const auto &declaredBase = get(entry, "group_offset_bytes");
+        if (!number(declaredBase) || declaredBase.number_value() != base)
+        {
+            error = "group_outputs offset differs from active group layout";
+            return false;
+        }
+        for (auto &field : actual)
+        {
+            field.offset -= base;
+        }
+        Object synthetic;
+        (*synthetic.mutable_fields())["byte_order"].set_string_value("little");
+        auto *pdo = (*synthetic.mutable_fields())["pdo"].mutable_struct_value();
+        auto *output = (*pdo->mutable_fields())["output"].mutable_struct_value();
+        (*output->mutable_fields())["size_bytes"].set_number_value(sizeValue.number_value());
+        auto *list = (*output->mutable_fields())["fields"].mutable_list_value();
+        for (const auto &f : fieldsValue.list_value().values())
+        {
+            *list->add_values() = f;
+        }
+        std::vector<Field> fieldsTyped;
+        if (!schemaFields(synthetic, actual, static_cast<size_t>(sizeValue.number_value()),
+                          fieldsTyped, error))
+        {
+            return false;
+        }
+        for (auto &field : fieldsTyped)
+        {
+            field.slave = slave;
+            field.deviceKey = deviceKey;
+            field.offset += base;
+            typed.push_back(std::move(field));
+        }
+    }
+    return true;
+}
+
 bool PdoOutputLimits::compile(const Object &document, const std::vector<Field> &fields,
                               std::string &error)
 {
@@ -295,7 +389,8 @@ bool PdoOutputLimits::compile(const Object &document, const std::vector<Field> &
 
         for (const auto &[key, v] : o.fields())
         {
-            if (key != "index" && key != "min" && key != "max")
+            if (key != "index" && key != "min" && key != "max" && key != "slave" &&
+                key != "device_key")
             {
                 fail("Unknown predicate key: " + key, path);
             }
@@ -307,10 +402,36 @@ bool PdoOutputLimits::compile(const Object &document, const std::vector<Field> &
             fail("Expected 0xIIII:0xSS", path);
         }
 
+        const bool explicitSlave = o.fields().count("slave") || o.fields().count("device_key");
+        const bool groupBound = std::any_of(fields.begin(), fields.end(),
+                                            [](const Field &field)
+                                            {
+                                                return field.slave != 0 || !field.deviceKey.empty();
+                                            });
+        if (groupBound && !explicitSlave)
+        {
+            fail("Group predicate requires slave ID and expected device_key", path);
+        }
+        uint16_t slave = 0;
+        std::string identity;
+        if (explicitSlave)
+        {
+            const auto &id = get(o, "slave");
+            identity = canonicalDeviceKey(get(o, "device_key").string_value());
+            if (!number(id) || id.number_value() < 1 || id.number_value() > 65535 ||
+                identity.empty())
+            {
+                fail("Predicate requires slave ID and expected device_key", path);
+            }
+            slave = static_cast<uint16_t>(id.number_value());
+        }
+
         auto found = fields.end();
         for (auto i = fields.begin(); i != fields.end(); ++i)
         {
-            if (address(*i) == normalize(key))
+            if (address(*i) == normalize(key) &&
+                (!explicitSlave ||
+                 (i->slave == slave && canonicalDeviceKey(i->deviceKey) == identity)))
             {
                 if (found != fields.end())
                 {
@@ -370,7 +491,7 @@ bool PdoOutputLimits::compile(const Object &document, const std::vector<Field> &
         }
 
         next.push_back(instruction);
-        return {Clause{{{normalize(key), range}}, {path}}};
+        return {Clause{{{std::to_string(found->slave) + ":" + normalize(key), range}}, {path}}};
     };
 
     try
@@ -451,13 +572,14 @@ bool PdoOutputLimits::compile(const Object &document, const std::vector<Field> &
     return true;
 }
 
-bool PdoOutputLimits::accepts(const uint8_t *bytes, size_t size,
-                              uint32_t *failedRule) const noexcept
+bool PdoOutputLimits::accepts(const uint8_t *bytes, size_t size, uint32_t *failedRule,
+                              uint16_t *failedSlave) const noexcept
 {
     size_t begin = 0;
     for (size_t rule = 0; rule < ends_.size(); ++rule)
     {
         bool stack[256]{};
+        uint16_t failedOwner[256]{};
         size_t count = 0;
         for (size_t n = begin; n < ends_[rule]; ++n)
         {
@@ -470,8 +592,9 @@ bool PdoOutputLimits::accepts(const uint8_t *bytes, size_t size,
                 }
 
                 bool rhs = stack[--count];
-                stack[count - 1] =
-                    i.operation == 1 ? stack[count - 1] && rhs : stack[count - 1] || rhs;
+                const bool lhs = stack[count - 1];
+                stack[count - 1] = i.operation == 1 ? lhs && rhs : lhs || rhs;
+                failedOwner[count - 1] = !lhs ? failedOwner[count - 1] : failedOwner[count];
             }
             else
             {
@@ -496,8 +619,10 @@ bool PdoOutputLimits::accepts(const uint8_t *bytes, size_t size,
                 long double value = i.field.signedValue
                                         ? static_cast<long double>(static_cast<int64_t>(raw))
                                         : static_cast<long double>(raw);
-                stack[count++] =
+                const bool accepted =
                     (!i.hasMin || value >= i.minimum) && (!i.hasMax || value <= i.maximum);
+                stack[count] = accepted;
+                failedOwner[count++] = accepted ? 0 : i.field.slave;
             }
         }
 
@@ -506,6 +631,11 @@ bool PdoOutputLimits::accepts(const uint8_t *bytes, size_t size,
             if (failedRule)
             {
                 *failedRule = uint32_t(rule);
+            }
+
+            if (failedSlave)
+            {
+                *failedSlave = failedOwner[0];
             }
 
             return false;

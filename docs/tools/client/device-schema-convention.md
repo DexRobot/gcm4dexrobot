@@ -133,9 +133,12 @@ The console shows the inventory path advertised by the service.
     "rule": {
       "operator": "AND",
       "rules": [
-        {"index": "0x7000:0x03", "max": 50},
-        {"index": "0x7000:0x04", "max": 30},
-        {"index": "0x7000:0x05", "min": -20}
+        {"slave": 3, "device_key": "0x000012A9:0x00000002:0x00000001",
+         "index": "0x7000:0x03", "max": 50},
+        {"slave": 3, "device_key": "0x000012A9:0x00000002:0x00000001",
+         "index": "0x7000:0x04", "max": 30},
+        {"slave": 3, "device_key": "0x000012A9:0x00000002:0x00000001",
+         "index": "0x7000:0x05", "min": -20}
       ]
     }
   }]
@@ -158,6 +161,15 @@ old rules. A rejected output command changes none of its selected slave outputs.
 The console displays asynchronous acceptance/rejection results. Loading an ordinary
 schema for labels does not activate restrictions. Save needs directory write
 permission; Apply reads the service's inventory-relative rule directory.
+
+For group-wide rules, the rule document also carries `group_outputs`: output
+schema bindings with the EtherCAT slave ID, exact vendor/product/revision
+`device_key`, group byte offset, local output size and typed fields. Every leaf
+predicate names its `slave`, `device_key` and `index` (`0xIIII:0xSS`), so object
+indices repeated on different slaves remain unambiguous. The service verifies
+all bindings against the live group before compiling. A PDO command is checked
+against the merged proposed image for the whole group; if any coupled rule fails,
+none of its selected slave outputs are written.
 
 The [complete design and operational guide](../../pdo-output-limits-expression-design.md)
 documents grammar, validation budgets, failure policy, command-result APIs and

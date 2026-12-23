@@ -22,11 +22,14 @@ class PdoOutputLimits
         size_t offset = 0;
         unsigned bits = 0;
         bool signedValue = false;
+        uint16_t slave = 0;
+        std::string deviceKey;
     };
 
     bool compile(const google::protobuf::Struct &document, const std::vector<Field> &fields,
                  std::string &error);
-    bool accepts(const uint8_t *bytes, size_t size, uint32_t *failedRule = nullptr) const noexcept;
+    bool accepts(const uint8_t *bytes, size_t size, uint32_t *failedRule = nullptr,
+                 uint16_t *failedSlave = nullptr) const noexcept;
 
     const std::vector<std::string> &ruleNames() const
     {
@@ -44,6 +47,9 @@ class PdoOutputLimits
     static bool schemaFields(const google::protobuf::Struct &document,
                              const std::vector<Field> &wire, size_t bytes,
                              std::vector<Field> &typed, std::string &error);
+    static bool groupSchemaFields(const google::protobuf::Struct &document,
+                                  const std::vector<Field> &groupWire, std::vector<Field> &typed,
+                                  std::string &error);
 
   private:
     struct Instruction

@@ -23,6 +23,9 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <pthread.h>
+#endif
 #endif
 
 #include <cerrno>
@@ -205,9 +208,7 @@ const DeviceSlaveSpec *findManifestSpec(const DeviceManifest &manifest, const Ec
                 {
                     return &spec;
                 }
-
             }
-
         }
 
         if (!strict)
@@ -225,11 +226,8 @@ const DeviceSlaveSpec *findManifestSpec(const DeviceManifest &manifest, const Ec
                     {
                         return &spec;
                     }
-
                 }
-
             }
-
         }
 
         return nullptr;
@@ -423,6 +421,20 @@ void ECAdapter::teardownBus()
         bus.ctx.FOEhook = nullptr;
         g_foeAdapter = nullptr;
         ecx_close(&bus.ctx);
+#ifdef __linux__
+        // The vendored Linux ecx_closenic() closes sockets but leaves these
+        // mutexes initialized. Release them before resetting the context;
+        // ecx_setupnic() creates them again on the next open.
+        pthread_mutex_destroy(&bus.ctx.port.getindex_mutex);
+        pthread_mutex_destroy(&bus.ctx.port.tx_mutex);
+        pthread_mutex_destroy(&bus.ctx.port.rx_mutex);
+#endif
+        // ecx_init() only opens the NIC and initializes the mailbox pool;
+        // ecx_config_init() resets only part of ecx_contextt. A cable loss
+        // must not carry error rings, process-data indices or cached mapping
+        // state into the next session. Match a freshly constructed adapter.
+        std::memset(&bus.ctx, 0, sizeof(bus.ctx));
+        std::memset(bus.ioMap, 0, sizeof(bus.ioMap));
         busQueuesInitialized = false;
     }
 
@@ -697,6 +709,8 @@ bool ECAdapter::buildGroups(std::string &error)
         // valid pointer even when the group has no inputs or no outputs.
         group->inputImage.assign(group->inputBytes > 0 ? group->inputBytes : 1, uint8_t{0});
         group->outputImage.assign(group->outputBytes > 0 ? group->outputBytes : 1, uint8_t{0});
+        group->proposedOutputImage.assign(group->outputBytes > 0 ? group->outputBytes : 1,
+                                          uint8_t{0});
         built.push_back(std::move(group));
     }
 
@@ -1448,11 +1462,12 @@ void ECAdapter::serviceSdoMailbox(const std::chrono::steady_clock::time_point cy
 bool ECAdapter::prepareSecureRules(GroupRuntime &group, std::string &error)
 {
     std::lock_guard<std::mutex> keysLock(securedKeysMutex_);
+    group.groupRules.clear();
+    std::vector<std::pair<std::string, bool>> identities;
     for (auto &member : group.members)
     {
         auto &sl = bus.ctx.slavelist[member.slave];
         member.outputMap.clear();
-        // Read the actual SM2 assignments and PDO entries while cyclic IO is stopped.
         auto read = [&](uint16_t index, uint8_t sub, void *out, int bytes)
         {
             int size = bytes;
@@ -1506,7 +1521,7 @@ bool ECAdapter::prepareSecureRules(GroupRuntime &group, std::string &error)
             member.outputMap.clear();
         }
 
-        const std::string key = PdoOutputLimits::deviceKey(sl.eep_man, sl.eep_id, sl.eep_rev);
+        const auto key = PdoOutputLimits::deviceKey(sl.eep_man, sl.eep_id, sl.eep_rev);
         bool declared = false;
         for (const auto &g : deviceManifest.groups())
         {
@@ -1519,32 +1534,122 @@ bool ECAdapter::prepareSecureRules(GroupRuntime &group, std::string &error)
                 }
             }
         }
+        identities.emplace_back(key, declared);
+    }
 
-        if (!loadSecureRules(
-                std::filesystem::path(deviceInventoryPath).parent_path() / "secure-rules", key,
-                member.outputMap, sl.Obytes, declared, member.limits, member.hasRules, error))
+    std::vector<PdoOutputLimits::Field> groupWire;
+    for (const auto &member : group.members)
+    {
+        const auto &sl = bus.ctx.slavelist[member.slave];
+        const auto key = PdoOutputLimits::deviceKey(sl.eep_man, sl.eep_id, sl.eep_rev);
+        for (auto field : member.outputMap)
         {
-            return false;
-        }
-
-        if (!member.hasRules && securedDeviceKeys_.count(key))
-        {
-            error = "Previously secured identity has no rule file on reconnect: " + key;
-            return false;
-        }
-
-        if (member.hasRules)
-        {
-            securedDeviceKeys_.insert(key);
-        }
-
-        if (member.hasRules && (!sl.outputs || !member.limits.accepts(sl.outputs, sl.Obytes)))
-        {
-            error = "Current outputs violate secure rules for " + key;
-            return false;
+            field.slave = member.slave;
+            field.deviceKey = key;
+            field.offset += member.outputOffset;
+            groupWire.push_back(std::move(field));
         }
     }
 
+    std::set<std::string> loaded;
+    for (size_t n = 0; n < group.members.size(); ++n)
+    {
+        auto &member = group.members[n];
+        const auto &sl = bus.ctx.slavelist[member.slave];
+        const auto &key = identities[n].first;
+        if (!loaded.insert(key).second)
+        {
+            continue;
+        }
+
+        PdoOutputLimits compiled;
+        bool found = false;
+        google::protobuf::Struct snapshot;
+        if (!loadSecureRules(std::filesystem::path(deviceInventoryPath).parent_path() /
+                                 "secure-rules",
+                             key, member.outputMap, sl.Obytes, identities[n].second, compiled,
+                             found, error, &snapshot, &groupWire, member.slave))
+        {
+            return false;
+        }
+
+        if (!found)
+        {
+            if (securedDeviceKeys_.count(key))
+            {
+                error = "Previously secured identity has no rule file on reconnect: " + key;
+                return false;
+            }
+            continue;
+        }
+
+        securedDeviceKeys_.insert(key);
+        const bool groupWide = snapshot.fields().count("group_outputs") != 0;
+        if (!groupWide)
+        {
+            const auto sameIdentityCount =
+                std::count_if(group.members.begin(), group.members.end(),
+                              [&](const GroupSlave &same)
+                              {
+                                  const auto &other = bus.ctx.slavelist[same.slave];
+                                  return PdoOutputLimits::deviceKey(other.eep_man, other.eep_id,
+                                                                    other.eep_rev) == key;
+                              });
+            if (sameIdentityCount > 1)
+            {
+                error = "group_outputs is required when one device identity occupies multiple "
+                        "slave positions";
+                return false;
+            }
+        }
+        if (groupWide)
+        {
+            group.groupRules.push_back(std::move(compiled));
+        }
+        else
+        {
+            member.limits = std::move(compiled);
+            member.hasRules = true;
+        }
+        for (auto &same : group.members)
+        {
+            const auto &other = bus.ctx.slavelist[same.slave];
+            if (PdoOutputLimits::deviceKey(other.eep_man, other.eep_id, other.eep_rev) == key)
+            {
+                same.hasRules = true;
+            }
+        }
+    }
+
+    std::vector<uint8_t> current(group.outputBytes, 0);
+    for (const auto &member : group.members)
+    {
+        const auto &sl = bus.ctx.slavelist[member.slave];
+        if (sl.Obytes && (!sl.outputs || member.outputOffset + sl.Obytes > current.size()))
+        {
+            error = "Current group output image is incomplete";
+            return false;
+        }
+        if (sl.Obytes)
+        {
+            std::memcpy(current.data() + member.outputOffset, sl.outputs, sl.Obytes);
+        }
+        if (member.hasRules && !member.limits.ruleNames().empty() &&
+            !member.limits.accepts(current.data() + member.outputOffset, sl.Obytes))
+        {
+            error =
+                "Current outputs violate secure rules for slave " + std::to_string(member.slave);
+            return false;
+        }
+    }
+    for (const auto &rules : group.groupRules)
+    {
+        if (!rules.accepts(current.data(), current.size()))
+        {
+            error = "Current group outputs violate a group-wide secure rule";
+            return false;
+        }
+    }
     return true;
 }
 
@@ -1555,7 +1660,6 @@ void ECAdapter::reloadSecureRules(GroupRuntime &group, uint16_t slave, uint64_t 
                                         {
                                             return m.slave == slave;
                                         });
-
     std::string error;
     bool ok = requested != group.members.end();
     if (!ok)
@@ -1567,13 +1671,44 @@ void ECAdapter::reloadSecureRules(GroupRuntime &group, uint16_t slave, uint64_t 
     {
         GroupSlave *member;
         PdoOutputLimits limits;
+        bool hasRules;
     };
 
     std::vector<Replacement> replacements;
-    if (ok)
+    std::vector<PdoOutputLimits> groupRules;
+    std::set<std::string> newSecured;
+    std::vector<PdoOutputLimits::Field> groupWire;
+    for (const auto &member : group.members)
     {
-        const auto &target = bus.ctx.slavelist[slave];
-        const auto key = PdoOutputLimits::deviceKey(target.eep_man, target.eep_id, target.eep_rev);
+        const auto &sl = bus.ctx.slavelist[member.slave];
+        const auto key = PdoOutputLimits::deviceKey(sl.eep_man, sl.eep_id, sl.eep_rev);
+        for (auto field : member.outputMap)
+        {
+            field.slave = member.slave;
+            field.deviceKey = key;
+            field.offset += member.outputOffset;
+            groupWire.push_back(std::move(field));
+        }
+    }
+
+    const auto &requestedSlave = bus.ctx.slavelist[slave];
+    const auto requestedKey = PdoOutputLimits::deviceKey(
+        requestedSlave.eep_man, requestedSlave.eep_id, requestedSlave.eep_rev);
+    bool requestedFound = false;
+    std::set<std::string> loaded;
+    for (auto &member : group.members)
+    {
+        if (!ok)
+        {
+            break;
+        }
+        const auto &sl = bus.ctx.slavelist[member.slave];
+        const auto key = PdoOutputLimits::deviceKey(sl.eep_man, sl.eep_id, sl.eep_rev);
+        if (!loaded.insert(key).second)
+        {
+            continue;
+        }
+
         bool declared = false;
         for (const auto &g : deviceManifest.groups())
         {
@@ -1581,105 +1716,146 @@ void ECAdapter::reloadSecureRules(GroupRuntime &group, uint16_t slave, uint64_t 
             {
                 for (const auto &spec : g.slaves)
                 {
-                    declared |= spec.vendorId == target.eep_man &&
-                                spec.productId == target.eep_id && spec.revision == target.eep_rev;
+                    declared |= spec.vendorId == sl.eep_man && spec.productId == sl.eep_id &&
+                                spec.revision == sl.eep_rev;
                 }
             }
         }
-
-        google::protobuf::Struct snapshot;
-        PdoOutputLimits first;
+        PdoOutputLimits compiled;
         bool found = false;
-        ok = loadSecureRules(
-            std::filesystem::path(deviceInventoryPath).parent_path() / "secure-rules", key,
-            requested->outputMap, target.Obytes, declared, first, found, error, &snapshot);
-        if (ok && !found)
+        google::protobuf::Struct snapshot;
+        ok = loadSecureRules(std::filesystem::path(deviceInventoryPath).parent_path() /
+                                 "secure-rules",
+                             key, member.outputMap, sl.Obytes, declared, compiled, found, error,
+                             &snapshot, &groupWire, member.slave);
+        if (!ok)
         {
-            ok = false;
-            error =
-                "No matching rule file; use an explicit empty output_limits array to disable rules";
+            break;
         }
-
-        // All matching slaves use one immutable file snapshot, even if a file changes
-        // while this request is being prepared.
-        if (ok)
+        if (key == requestedKey)
         {
-            for (auto &member : group.members)
+            requestedFound = found;
+        }
+        if (!found)
+        {
+            std::lock_guard<std::mutex> keysLock(securedKeysMutex_);
+            if (securedDeviceKeys_.count(key))
             {
-                const auto &sl = bus.ctx.slavelist[member.slave];
-                if (PdoOutputLimits::deviceKey(sl.eep_man, sl.eep_id, sl.eep_rev) != key)
-                {
-                    continue;
-                }
-
-                Replacement candidate{&member, {}};
-                if (member.slave == slave)
-                {
-                    candidate.limits = std::move(first);
-                }
-                else
-                {
-                    std::vector<PdoOutputLimits::Field> typed;
-                    ok = PdoOutputLimits::schemaFields(snapshot, member.outputMap, sl.Obytes, typed,
-                                                       error) &&
-                         candidate.limits.compile(snapshot, typed, error);
-                }
-
-                if (!ok)
-                {
-                    break;
-                }
-
-                replacements.push_back(std::move(candidate));
+                ok = false;
+                error = "No matching rule file; use an explicit empty output_limits array to "
+                        "disable rules";
+                break;
             }
-        }
-
-        if (ok)
-        {
-            // PDO owns this mutex for the whole cycle. Check every current image and
-            // swap between cycles. Old programs are destroyed on this mailbox worker.
+            for (auto &same : group.members)
             {
-                std::lock_guard<BusMutex> lock(bus.mtx);
-                for (const auto &replacement : replacements)
+                const auto &other = bus.ctx.slavelist[same.slave];
+                if (PdoOutputLimits::deviceKey(other.eep_man, other.eep_id, other.eep_rev) == key)
                 {
-                    const auto &sl = bus.ctx.slavelist[replacement.member->slave];
-                    if (!sl.outputs || !replacement.limits.accepts(sl.outputs, sl.Obytes))
-                    {
-                        ok = false;
-                        break;
-                    }
-                }
-
-                if (ok)
-                {
-                    for (auto &replacement : replacements)
-                    {
-                        std::swap(replacement.member->limits, replacement.limits);
-                        replacement.member->hasRules = true;
-                    }
-
-                    ++group.rulesVersion;
+                    replacements.push_back({&same, {}, false});
                 }
             }
+            continue;
+        }
 
-            if (!ok)
+        const bool groupWide = snapshot.fields().count("group_outputs") != 0;
+        if (!groupWide)
+        {
+            const auto sameIdentityCount =
+                std::count_if(group.members.begin(), group.members.end(),
+                              [&](const GroupSlave &same)
+                              {
+                                  const auto &other = bus.ctx.slavelist[same.slave];
+                                  return PdoOutputLimits::deviceKey(other.eep_man, other.eep_id,
+                                                                    other.eep_rev) == key;
+                              });
+            if (sameIdentityCount > 1)
             {
-                error = "Current output violates replacement rules; all active rules retained";
+                ok = false;
+                error = "group_outputs is required when one device identity occupies multiple "
+                        "slave positions";
+                break;
+            }
+        }
+        newSecured.insert(key);
+        if (groupWide)
+        {
+            groupRules.push_back(std::move(compiled));
+        }
+        for (auto &same : group.members)
+        {
+            const auto &other = bus.ctx.slavelist[same.slave];
+            if (PdoOutputLimits::deviceKey(other.eep_man, other.eep_id, other.eep_rev) == key)
+            {
+                replacements.push_back({&same, groupWide ? PdoOutputLimits{} : compiled, true});
             }
         }
     }
 
-    const std::string detail = ok ? "Rules activated at cycle boundary for " +
-                                        std::to_string(replacements.size()) +
-                                        " matching slave(s) in this interface/group"
-                                  : error;
+    if (ok && !requestedFound)
+    {
+        ok = false;
+        error = "No matching rule file; use an explicit empty output_limits array to disable rules";
+    }
     if (ok)
     {
-        const auto &sl = bus.ctx.slavelist[slave];
-        std::lock_guard<std::mutex> lock(securedKeysMutex_);
-        securedDeviceKeys_.insert(PdoOutputLimits::deviceKey(sl.eep_man, sl.eep_id, sl.eep_rev));
+        std::lock_guard<BusMutex> lock(bus.mtx);
+        std::vector<uint8_t> current(group.outputBytes, 0);
+        for (const auto &member : group.members)
+        {
+            const auto &sl = bus.ctx.slavelist[member.slave];
+            if (sl.Obytes && (!sl.outputs || member.outputOffset + sl.Obytes > current.size()))
+            {
+                ok = false;
+                break;
+            }
+            if (sl.Obytes)
+            {
+                std::memcpy(current.data() + member.outputOffset, sl.outputs, sl.Obytes);
+            }
+        }
+        for (const auto &replacement : replacements)
+        {
+            const auto &sl = bus.ctx.slavelist[replacement.member->slave];
+            if (replacement.hasRules && !replacement.limits.ruleNames().empty() &&
+                !replacement.limits.accepts(current.data() + replacement.member->outputOffset,
+                                            sl.Obytes))
+            {
+                ok = false;
+                break;
+            }
+        }
+        for (const auto &rules : groupRules)
+        {
+            if (!rules.accepts(current.data(), current.size()))
+            {
+                ok = false;
+                break;
+            }
+        }
+        if (ok)
+        {
+            for (auto &replacement : replacements)
+            {
+                std::swap(replacement.member->limits, replacement.limits);
+                replacement.member->hasRules = replacement.hasRules;
+            }
+            group.groupRules.swap(groupRules);
+            ++group.rulesVersion;
+        }
+    }
+    if (!ok && error.empty())
+    {
+        error = "Current group outputs violate replacement rules; all active rules retained";
+    }
+    if (ok)
+    {
+        std::lock_guard<std::mutex> keysLock(securedKeysMutex_);
+        securedDeviceKeys_.insert(newSecured.begin(), newSecured.end());
     }
 
+    const std::string detail = ok ? "Group rules activated at cycle boundary for " +
+                                        std::to_string(replacements.size()) + " slave(s)"
+                                  : error;
     group.rwMem->completeRulesReload(sequence, ok, detail, group.rulesVersion);
     startDebug(std::string("Secure rules ") + (ok ? "applied: " : "reload rejected: ") + detail);
 }
@@ -1697,68 +1873,121 @@ void ECAdapter::applyPdoOutputs(GroupRuntime &group)
     {
         grcm_pdo_write_result result{1, 0, UINT32_MAX, 0, group.rulesVersion};
         bool selected = false;
+        bool valid = true;
         uint64_t knownMask = 0;
+        if (group.outputBytes)
+        {
+            std::memset(group.proposedOutputImage.data(), 0, group.outputBytes);
+        }
+
         for (const auto &member : group.members)
         {
             if (member.slave <= 64)
             {
                 knownMask |= uint64_t{1} << (member.slave - 1);
             }
-
-            if (frame.slaveMask &&
-                (member.slave > 64 || !(frame.slaveMask & (uint64_t{1} << (member.slave - 1)))))
-            {
-                continue;
-            }
-
             const auto &sl = bus.ctx.slavelist[member.slave];
-            if (!sl.Obytes)
+            if (sl.Obytes && sl.outputs &&
+                static_cast<size_t>(member.outputOffset) + sl.Obytes <= group.outputBytes)
+            {
+                std::memcpy(group.proposedOutputImage.data() + member.outputOffset, sl.outputs,
+                            sl.Obytes);
+            }
+            else if (sl.Obytes)
+            {
+                valid = false;
+            }
+
+            const bool included =
+                !frame.slaveMask ||
+                (member.slave <= 64 && (frame.slaveMask & (uint64_t{1} << (member.slave - 1))));
+            if (!included)
             {
                 continue;
             }
-
-            selected = true;
-            if (!sl.outputs ||
-                static_cast<size_t>(member.outputOffset) + sl.Obytes > frame.outputLength ||
-                !member.limits.accepts(frame.outputs + member.outputOffset, sl.Obytes,
-                                       &result.rule))
+            if (sl.Obytes)
             {
-                result.status = 2;
-                result.slave = member.slave;
-                break;
+                selected = true;
+                if (member.outputOffset + sl.Obytes > frame.outputLength || !frame.outputs)
+                {
+                    valid = false;
+                    result.slave = member.slave;
+                }
+                else
+                {
+                    std::memcpy(group.proposedOutputImage.data() + member.outputOffset,
+                                frame.outputs + member.outputOffset, sl.Obytes);
+                }
             }
         }
 
         if (!selected || (frame.slaveMask & ~knownMask))
         {
-            result.status = 2;
+            valid = false;
         }
 
-        if (result.status == 1)
+        if (valid)
         {
             for (const auto &member : group.members)
             {
-                if (frame.slaveMask &&
-                    (member.slave > 64 || !(frame.slaveMask & (uint64_t{1} << (member.slave - 1)))))
-                {
-                    continue;
-                }
-
                 const auto &sl = bus.ctx.slavelist[member.slave];
-                if (sl.outputs && sl.Obytes)
+                if (member.hasRules && !member.limits.ruleNames().empty() &&
+                    !member.limits.accepts(group.proposedOutputImage.data() + member.outputOffset,
+                                           sl.Obytes, &result.rule))
                 {
-                    std::memcpy(sl.outputs, frame.outputs + member.outputOffset, sl.Obytes);
+                    result.status = 2;
+                    result.slave = member.slave;
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if (valid)
+        {
+            for (const auto &rules : group.groupRules)
+            {
+                uint16_t failedSlave = 0;
+                if (!rules.accepts(group.proposedOutputImage.data(), group.outputBytes,
+                                   &result.rule, &failedSlave))
+                {
+                    result.status = 2;
+                    result.slave = failedSlave;
+                    valid = false;
+                    break;
                 }
             }
         }
 
-        if (result.status == 2)
+        if (valid)
         {
-            result.output_length =
-                std::min<uint16_t>(frame.outputLength, GRCM_MAX_PDO_OUTPUT_BYTES);
-            std::memcpy(result.outputs, frame.outputs, result.output_length);
+            for (const auto &member : group.members)
+            {
+                const bool included =
+                    !frame.slaveMask ||
+                    (member.slave <= 64 && (frame.slaveMask & (uint64_t{1} << (member.slave - 1))));
+                if (!included)
+                {
+                    continue;
+                }
+                const auto &sl = bus.ctx.slavelist[member.slave];
+                if (sl.outputs && sl.Obytes)
+                {
+                    std::memcpy(sl.outputs, group.proposedOutputImage.data() + member.outputOffset,
+                                sl.Obytes);
+                }
+            }
+            result.status = 1;
+        }
+        else
+        {
+            result.status = 2;
         }
 
+        if (result.status == 2)
+        {
+            result.output_length = std::min<uint16_t>(group.outputBytes, GRCM_MAX_PDO_OUTPUT_BYTES);
+            std::memcpy(result.outputs, group.proposedOutputImage.data(), result.output_length);
+        }
         rw->completePdoOutput(frame.sequence + 1, result);
     }
 }
@@ -2751,6 +2980,20 @@ ECAdapter::ScanResult ECAdapter::scanAndValidate(std::string &error)
         return ScanResult::NoSlaves;
     }
 
+    for (const auto &slave : slaves)
+    {
+        if (slave.vendorId == 0 && slave.productId == 0)
+        {
+            // A discovery WKC proves presence, not a successful EEPROM read.
+            // Do not pass an unread identity to inventory/group matching.
+            error = "slave " + std::to_string(slave.slave) +
+                    " returned zero vendor/product IDs during EEPROM discovery";
+            supervisorFailure(ErrorCode::ERR_STATE_TRANSITION_FAILED, FaultDomain::Device,
+                              error, "reopening the SOEM session and retrying discovery");
+            return ScanResult::Waiting;
+        }
+    }
+
     if (!deviceValidation(bus))
     {
         error = deviceValidationError;
@@ -2864,6 +3107,13 @@ void ECAdapter::supervisorProc()
                 supervisorFailure(deviceValidationCode, deviceValidationDomain,
                                   deviceValidationError.empty() ? error : deviceValidationError,
                                   deviceValidationRemedy);
+                // A strict identity failure can be a transient EEPROM/SII
+                // read during slave power-up. Reusing the same SOEM session
+                // for every retry may preserve the bad discovery state, so
+                // start the next scan with a freshly opened bus context.
+                startDebug("supervisor: strict device validation failed; reopening bus before "
+                           "retrying discovery");
+                teardownBus();
                 waitSupervisor();
                 continue;
             }

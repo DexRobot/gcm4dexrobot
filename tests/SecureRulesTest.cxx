@@ -64,6 +64,25 @@ void compilerTests()
     using DexRobot::PdoOutputLimits;
     PdoOutputLimits program;
     std::string error;
+    {
+        auto groupFields = fields;
+        groupFields[0].slave = 1;
+        groupFields[0].deviceKey = key;
+        auto other = groupFields[0];
+        other.slave = 2;
+        other.offset = 2;
+        groupFields = {groupFields[0], other};
+        const auto cross = document(
+            R"({"operator":"AND","rules":[{"slave":1,"device_key":"0x00000001:0x00000002:0x00000003","index":"0x7000:0x03","max":2},{"slave":2,"device_key":"0x00000001:0x00000002:0x00000003","index":"0x7000:0x03","min":3}]})");
+        require(program.compile(cross, groupFields, error),
+                "compile cross-slave predicates without false conflict");
+        uint8_t groupImage[] = {2, 0, 3, 0};
+        require(program.accepts(groupImage, sizeof groupImage), "evaluate cross-slave values");
+        groupImage[2] = 2;
+        require(!program.accepts(groupImage, sizeof groupImage), "reject cross-slave violation");
+        groupFields[1].deviceKey = "0x00000001:0x00000002:0x00000004";
+        require(!program.compile(cross, groupFields, error), "reject changed slave identity");
+    }
     require(program.compile(document(positive), fields, error), "valid coupled expression");
     uint8_t image[] = {50, 0, 30, 0};
     require(program.accepts(image, 4), "inclusive boundary");
@@ -200,6 +219,8 @@ class SecureRulesServiceTest
         GCMServerRWMem client(group.rwMem->key(), config);
         require(client.open(false), "second IPC attachment");
         uint8_t outputs[2][4]{};
+        group.outputBytes = 8;
+        group.proposedOutputImage.assign(group.outputBytes, 0);
         a.bus.ctx.slavecount = 2;
         for (unsigned n = 0; n < 2; ++n)
         {
@@ -248,7 +269,36 @@ class SecureRulesServiceTest
         require(client.pdoOutputResult(token, result) && result.status == 2 && outputs[0][0] == 45,
                 "truncated command rejected");
         const auto ruleFile = root / "secure-rules/control-board.json";
-        write(ruleFile, json(document(R"({"index":"0x7000:0x03","max":30})")));
+        auto groupDocument = [&](int maximum)
+        {
+            const std::string expression =
+                R"({"operator":"AND","rules":[{"slave":1,"device_key":"0x00000001:0x00000002:0x00000003","index":"0x7000:0x03","max":)" +
+                std::to_string(maximum) +
+                R"(},{"slave":2,"device_key":"0x00000001:0x00000002:0x00000003","index":"0x7000:0x03","max":)" +
+                std::to_string(maximum) + "}]}";
+            auto doc = document(expression);
+            const auto &schemaFields = doc.fields()
+                                           .at("pdo")
+                                           .struct_value()
+                                           .fields()
+                                           .at("output")
+                                           .struct_value()
+                                           .fields()
+                                           .at("fields")
+                                           .list_value();
+            auto *bindings = (*doc.mutable_fields())["group_outputs"].mutable_list_value();
+            for (int n = 0; n < 2; ++n)
+            {
+                auto *binding = bindings->add_values()->mutable_struct_value();
+                (*binding->mutable_fields())["slave"].set_number_value(n + 1);
+                (*binding->mutable_fields())["device_key"].set_string_value(key);
+                (*binding->mutable_fields())["group_offset_bytes"].set_number_value(n * 4);
+                (*binding->mutable_fields())["size_bytes"].set_number_value(4);
+                *(*binding->mutable_fields())["fields"].mutable_list_value() = schemaFields;
+            }
+            return doc;
+        };
+        write(ruleFile, json(groupDocument(30)));
         uint64_t seq = 0, taken = 0;
         uint16_t slave = 0;
         auto reload = [&]
@@ -266,7 +316,7 @@ class SecureRulesServiceTest
         client.rulesStatus(status);
         require(status.state == 4 && group.rulesVersion == 1,
                 "current-output conflict retains active rules");
-        write(ruleFile, json(document(R"({"index":"0x7000:0x03","max":46})")));
+        write(ruleFile, json(groupDocument(46)));
         outputs[1][0] = 47;
         reload();
         client.rulesStatus(status);
@@ -277,8 +327,8 @@ class SecureRulesServiceTest
         client.rulesStatus(status);
         require(status.state == 3 && status.active_version == 2 && group.rulesVersion == 2,
                 "live activation version");
-        require(!group.members[1].limits.accepts(proposed + 4, 4),
-                "matching identity sibling also uses replacement limits");
+        require(group.groupRules.size() == 1,
+                "cross-slave replacement is active as one group-wide program");
         proposed[0] = 47;
         client.pushPdoOutput(proposed, 8, 1, &token);
         a.applyPdoOutputs(group);
@@ -293,7 +343,7 @@ class SecureRulesServiceTest
         reload();
         client.rulesStatus(status);
         require(status.state == 4, "missing file cannot silently disable active rules");
-        auto doc = document(positive);
+        auto doc = groupDocument(46);
         (*doc.mutable_fields())["output_limits"].mutable_list_value()->clear_values();
         write(ruleFile, json(doc));
         reload();
@@ -303,12 +353,79 @@ class SecureRulesServiceTest
         client.pushPdoOutput(proposed, 8, 1, &token);
         a.applyPdoOutputs(group);
         require(outputs[0][0] == 90, "explicit disabling effective");
+
+        auto crossDocument = document(
+            R"({"operator":"AND","rules":[{"slave":1,"device_key":"0x00000001:0x00000002:0x00000003","index":"0x7000:0x03","max":50},{"slave":2,"device_key":"0x00000001:0x00000002:0x00000003","index":"0x7000:0x03","max":30}]})");
+        auto *bindings = (*crossDocument.mutable_fields())["group_outputs"].mutable_list_value();
+        const auto schemaFields = crossDocument.fields()
+                                      .at("pdo")
+                                      .struct_value()
+                                      .fields()
+                                      .at("output")
+                                      .struct_value()
+                                      .fields()
+                                      .at("fields")
+                                      .list_value();
+        for (int n = 0; n < 2; ++n)
+        {
+            auto *binding = bindings->add_values()->mutable_struct_value();
+            (*binding->mutable_fields())["slave"].set_number_value(n + 1);
+            (*binding->mutable_fields())["device_key"].set_string_value(key);
+            (*binding->mutable_fields())["group_offset_bytes"].set_number_value(n * 4);
+            (*binding->mutable_fields())["size_bytes"].set_number_value(4);
+            *(*binding->mutable_fields())["fields"].mutable_list_value() = schemaFields;
+        }
+        auto groupFields = std::vector<PdoOutputLimits::Field>{};
+        for (unsigned n = 0; n < 2; ++n)
+        {
+            for (auto field : fields)
+            {
+                field.slave = n + 1;
+                field.deviceKey = key;
+                field.offset += n * 4;
+                groupFields.push_back(field);
+            }
+        }
+        PdoOutputLimits crossProgram;
+        std::vector<PdoOutputLimits::Field> typedGroupFields;
+        require(
+            PdoOutputLimits::groupSchemaFields(crossDocument, groupFields, typedGroupFields, error),
+            "validate service group schema");
+        if (!crossProgram.compile(crossDocument, typedGroupFields, error))
+        {
+            throw std::runtime_error("compile service group rule: " + error);
+        }
+        auto unqualified = document(R"({"index":"0x7000:0x03","max":50})");
+        require(!crossProgram.compile(unqualified, typedGroupFields, error),
+                "group predicates require explicit slave and identity");
+        group.groupRules = {crossProgram};
+        group.members[0].hasRules = false;
+        group.members[1].hasRules = false;
+        outputs[0][0] = 10;
+        outputs[1][0] = 20;
+        proposed[0] = 40;
+        proposed[4] = 0;
+        require(client.pushPdoOutput(proposed, 4, 1, &token), "queue partial group command");
+        a.applyPdoOutputs(group);
+        require(client.pdoOutputResult(token, result) && result.status == 1 && outputs[0][0] == 40,
+                "group predicate accepts selected output with current peer output");
+        outputs[1][0] = 31;
+        proposed[0] = 41;
+        require(client.pushPdoOutput(proposed, 4, 1, &token), "queue coupled violating command");
+        a.applyPdoOutputs(group);
+        require(client.pdoOutputResult(token, result) && result.status == 2 && result.slave == 2 &&
+                    outputs[0][0] == 40 && result.output_length == 8 && result.outputs[4] == 31,
+                "group rule sees untouched slave and rejects atomically with merged image");
+        group.groupRules.clear();
         PdoOutputLimits compiled;
         bool found = false;
         write(ruleFile, json(document(positive)));
         require(
             !loadSecureRules(root / "secure-rules", key, fields, 4, false, compiled, found, error),
             "exact inventory declaration required");
+        require(!loadSecureRules(root / "secure-rules", key, fields, 4, true, compiled, found,
+                                 error, nullptr, nullptr, 1),
+                "service rejects unqualified active predicates");
         auto wrong = fields;
         wrong[0].offset = 1;
         require(

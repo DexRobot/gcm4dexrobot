@@ -15,7 +15,9 @@ namespace DexRobot
 inline bool loadSecureRules(const std::filesystem::path &directory, const std::string &key,
                             const std::vector<PdoOutputLimits::Field> &wire, size_t bytes,
                             bool declared, PdoOutputLimits &compiled, bool &found,
-                            std::string &error, google::protobuf::Struct *snapshot = nullptr)
+                            std::string &error, google::protobuf::Struct *snapshot = nullptr,
+                            const std::vector<PdoOutputLimits::Field> *groupWire = nullptr,
+                            uint16_t activeSlave = 0)
 {
     found = false;
     try
@@ -102,8 +104,31 @@ inline bool loadSecureRules(const std::filesystem::path &directory, const std::s
             }
 
             std::vector<PdoOutputLimits::Field> typed;
-            if (!PdoOutputLimits::schemaFields(document, wire, bytes, typed, error) ||
-                !compiled.compile(document, typed, error))
+            if (!PdoOutputLimits::schemaFields(document, wire, bytes, typed, error))
+            {
+                throw std::runtime_error(error);
+            }
+
+            const auto group = document.fields().find("group_outputs");
+            if (group != document.fields().end())
+            {
+                if (!groupWire ||
+                    !PdoOutputLimits::groupSchemaFields(document, *groupWire, typed, error))
+                {
+                    throw std::runtime_error(
+                        groupWire ? error : "group_outputs requires active group context");
+                }
+            }
+            else if (activeSlave != 0)
+            {
+                for (auto &field : typed)
+                {
+                    field.slave = activeSlave;
+                    field.deviceKey = key;
+                }
+            }
+
+            if (!compiled.compile(document, typed, error))
             {
                 throw std::runtime_error(error);
             }

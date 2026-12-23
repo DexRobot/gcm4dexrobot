@@ -793,11 +793,13 @@ allocates on the mailbox worker; `accepts()` performs bounded evaluation without
 allocation in the PDO cycle. `SecureRulesStore.hxx` reads inventory-relative
 identity registrations and validates the complete active output schema.
 
-`ECAdapter::applyPdoOutputs()` checks all selected slave slices before copying
-any bytes, then publishes a tracked command result. `reloadSecureRules()` uses a
-single snapshot per identity, checks current outputs and swaps all matching
-programs under the bus mutex between PDO cycles. Invalid reloads retain active
-rules. The new control/result APIs are declared in `grcm_ipc.h`; shared-memory
+`ECAdapter::applyPdoOutputs()` assembles the full proposed group image from live
+outputs plus the selected command slices, evaluates local and cross-slave rules,
+then copies the selected outputs only after every check passes. `reloadSecureRules()`
+rebuilds the group rule set from one validated snapshot per identity and swaps it
+between PDO cycles after checking the complete current group image. Predicates are
+bound to slave ID, exact vendor/product/revision identity and mapped object.
+Invalid reloads retain active rules. The new control/result APIs are declared in `grcm_ipc.h`; shared-memory
 layout 7 requires rebuilding/deploying service and client library together.
 
 `tools/SecureRulesDialog.hxx` is shared by both GUI tools. Tests
