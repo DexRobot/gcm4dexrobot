@@ -2739,7 +2739,19 @@ bool ECAdapter::ensureBusOpen(std::string &error)
 
     if (ecx_init(&bus.ctx, interface_name.c_str()) <= 0)
     {
+        const int openError = errno;
+        // SOEM allocates the mailbox pool and port mutexes before opening
+        // and binding the socket. A failed open still owns these resources
+        // (and may own a socket when bind/ioctl failed). Release them on
+        // every retry, including while a USB NIC is absent or coming back.
+        busQueuesInitialized = false;
+        runtime.opened.store(true, std::memory_order_relaxed);
+        teardownBus();
         error = "failed to open the EtherCAT interface '" + interface_name + "'";
+        if (openError != 0)
+        {
+            error += ": " + std::string(std::strerror(openError));
+        }
         return false;
     }
 
